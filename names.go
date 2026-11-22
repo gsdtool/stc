@@ -17,9 +17,19 @@ type notWordsError struct{ value string }
 
 func (notWordsError) Error() string { return "value is not words of Latin letters and digits" }
 
+// words gives the words of value in lower case joined by spaces: OpenAppeal, open_appeal → open
+// appeal.
+func words(value string) (string, error) {
+	parts, err := splitWords(value)
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(parts, " "), nil
+}
+
 // snake gives the words of value in lower case joined by _: OpenAppeal, open-appeal → open_appeal.
 func snake(value string) (string, error) {
-	parts, err := words(value)
+	parts, err := splitWords(value)
 	if err != nil {
 		return "", err
 	}
@@ -29,7 +39,7 @@ func snake(value string) (string, error) {
 // upperCamel is the template function Camel: every word capitalized, initialisms in upper case,
 // action_call_id → ActionCallID.
 func upperCamel(value string) (string, error) {
-	parts, err := words(value)
+	parts, err := splitWords(value)
 	if err != nil {
 		return "", err
 	}
@@ -44,7 +54,7 @@ func upperCamel(value string) (string, error) {
 // lowerCamel is the template function camel: as Camel, but the first word stays in lower case,
 // action_call_id → actionCallID, id → id.
 func lowerCamel(value string) (string, error) {
-	parts, err := words(value)
+	parts, err := splitWords(value)
 	if err != nil {
 		return "", err
 	}
@@ -71,11 +81,11 @@ func capitalized(word string) string {
 	return upper[:1] + word[1:]
 }
 
-// words splits value into lower-case words at _ and -, at a lower-case letter or digit before an
+// splitWords splits value into lower-case words at _ and -, at a lower-case letter or digit before an
 // upper-case one, and before the last upper-case letter of a run followed by a lower-case one:
 // HTTPServer → http, server. Digits stay in their word (utf8). An empty word, a character other
 // than a Latin letter or digit, or a digit first is notWordsError.
-func words(value string) ([]string, error) {
+func splitWords(value string) ([]string, error) {
 	var parts []string
 	for part := range strings.SplitSeq(strings.ReplaceAll(value, "-", "_"), "_") {
 		if !lettersAndDigits(part) {

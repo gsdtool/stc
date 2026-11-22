@@ -33,6 +33,7 @@ const (
 	msgInvalidKey           = "bop: key %q is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _"
 	msgKeyTwice             = "bop: key %q is given twice: keep one value"
 	msgControlValue         = "bop: value of %q has a control character or is not UTF-8: remove it"
+	msgNoOutputDirectory    = "bop: output directory %q does not exist: check -out"
 	msgNoTemplatesDirectory = "bop: templates directory %q does not exist: check -templates"
 	msgNoKind               = "bop: no kind: add KIND=<kind>; kinds: %s"
 	msgNoKindNoKinds        = "bop: no kind, and %q has no kinds: put templates in %s/<kind>/"
@@ -70,24 +71,23 @@ func main() {
 // run creates the files of one kind from args and gives the exit code.
 func run(args []string, stdout, stderr io.Writer) int {
 	command, refusals, parseErr := readCommandLine(args, stderr)
-	if errors.Is(parseErr, flag.ErrHelp) {
+	switch {
+	case errors.Is(parseErr, flag.ErrHelp):
 		return exitSuccess
-	}
-	if parseErr != nil {
+	case parseErr != nil:
 		return exitRefusal
-	}
-	kind := command.values[kindKey]
-	if len(refusals) == 0 {
-		refusals = checkKind(command.templatesDirectory, kind)
+	case len(refusals) > 0:
+		return refuse(stderr, refusals)
 	}
 
-	var plan writePlan
-	if len(refusals) == 0 {
-		plan, refusals = buildPlan(command.templatesDirectory, kind, command.outputDirectory, command.values)
+	kind := command.values[kindKey]
+	if refusals := checkKind(command.templatesDirectory, kind); len(refusals) > 0 {
+		return refuse(stderr, refusals)
 	}
+
+	plan, refusals := buildPlan(command.templatesDirectory, kind, command.outputDirectory, command.values)
 	if len(refusals) > 0 {
-		printLines(stderr, refusals)
-		return exitRefusal
+		return refuse(stderr, refusals)
 	}
 
 	if failure := writeFiles(command.outputDirectory, plan.files); failure != nil {
@@ -97,6 +97,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	printCreated(stdout, plan)
 	return exitSuccess
+}
+
+// refuse prints the refusals of a stage and gives the exit code of a refusal.
+func refuse(stderr io.Writer, refusals []string) int {
+	printLines(stderr, refusals)
+	return exitRefusal
 }
 
 // commandLine is what one run is asked to do.
@@ -121,6 +127,9 @@ func readCommandLine(args []string, stderr io.Writer) (commandLine, []string, er
 	var refusals []string
 	if *templatesDirectory == "" {
 		refusals = append(refusals, msgNoTemplatesFlag)
+	}
+	if info, err := os.Stat(*outputDirectory); err != nil || !info.IsDir() {
+		refusals = append(refusals, fmt.Sprintf(msgNoOutputDirectory, *outputDirectory))
 	}
 	values, valueRefusals := readValues(flags.Args())
 	command := commandLine{
@@ -153,7 +162,9 @@ func readValues(args []string) (map[string]string, []string) {
 		default:
 			values[key] = value
 		}
-		given[key] = isKeyValue
+		if isKeyValue {
+			given[key] = true
+		}
 	}
 	return values, refusals
 }
