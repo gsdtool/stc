@@ -103,7 +103,7 @@ func TestBop_Run_AcceptedValue_FormsAgreeWithSnake(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{"k/out.txt.tmpl": templateFile(
-		"{{snake .name}} {{Camel .name}} {{camel .name}} {{words .name}}|"+
+		"{{snake .name}} {{Camel .name}} {{camel .name}} {{words .name}}|" +
 			"{{snake (snake .name)}} {{Camel (snake .name)}} {{camel (snake .name)}} {{words (snake .name)}}")})
 	random := rand.New(rand.NewPCG(1, 2))
 	const alphabet = "aBc1_-xYZ"
