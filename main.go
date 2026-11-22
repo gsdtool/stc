@@ -23,32 +23,33 @@ import (
 	"unicode/utf8"
 )
 
-// The lines bop prints. Paths, arguments, kinds and error texts go quoted with %q, so a control
-// character in them cannot break the line; values are never printed.
+// The lines bop prints. What a person typed or named (arguments, keys, kinds, paths) goes quoted
+// with %q, so it stands apart from the text around it and a control character in it cannot break
+// the line; reference text and error texts go as they are; values are never printed.
 const (
 	msgUsage                = "usage: bop -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]"
 	msgNoTemplatesFlag      = "bop: no templates directory: add -templates <dir>"
 	msgNotKeyValue          = "bop: argument %q is not KEY=VALUE: write, for example, NAME=open_appeal"
 	msgInvalidKey           = "bop: key %q is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _"
-	msgKeyTwice             = "bop: key %s is given twice: keep one value"
-	msgControlValue         = "bop: value of %s has a control character or is not UTF-8: remove it"
+	msgKeyTwice             = "bop: key %q is given twice: keep one value"
+	msgControlValue         = "bop: value of %q has a control character or is not UTF-8: remove it"
 	msgNoTemplatesDirectory = "bop: templates directory %q does not exist: check -templates"
 	msgNoKind               = "bop: no kind: add KIND=<kind>; kinds: %s"
 	msgNoKindNoKinds        = "bop: no kind, and %q has no kinds: put templates in %s/<kind>/"
 	msgUnknownKind          = "bop: kind %q is not in %q; kinds: %s"
 	msgUnknownKindNoKinds   = "bop: kind %q does not exist, and %q has no kinds: put templates in %s/<kind>/"
 	msgKindWithoutTemplates = "bop: kind %q has no templates: put *.tmpl files in %q"
-	msgTemplateUnreadable   = "bop: template %q cannot be read: %q"
-	msgTemplateParse        = "bop: template %q does not parse: %q"
-	msgTemplateNeedsKey     = "bop: template %q needs %s: add %s=<value>"
-	msgTemplateNotWords     = "bop: template %q: value of %s is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
-	msgTemplateFailed       = "bop: template %q failed: %q"
+	msgTemplateUnreadable   = "bop: template %q cannot be read: %s"
+	msgTemplateParse        = "bop: template %q does not parse: %s"
+	msgTemplateNeedsKey     = "bop: template %q needs %q: add %s=<value>"
+	msgTemplateNotWords     = "bop: template %q: value of %q is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
+	msgTemplateFailed       = "bop: template %q failed: %s"
 	msgPathOutside          = "bop: template %q gives path %q outside the output directory: a path must be relative, without .. and empty parts"
 	msgSamePath             = "bop: templates %q and %q give the same file %q: fix the template paths"
 	msgFileExists           = "bop: file %q already exists: bop does not overwrite files; choose another value or remove the file yourself"
-	msgInvalidGo            = "bop: template %q gives invalid Go in %q: %q"
-	msgWriteFailed          = "bop: writing %q failed: %q; files written by this run are removed"
-	msgWriteFailedLeftovers = "bop: writing %q failed: %q; could not remove %s; remove them yourself"
+	msgInvalidGo            = "bop: template %q gives invalid Go in %q: %s"
+	msgWriteFailed          = "bop: writing %q failed: %s; files written by this run are removed"
+	msgWriteFailedLeftovers = "bop: writing %q failed: %s; could not remove %s; remove them yourself"
 	msgCreated              = "created %s"
 )
 
