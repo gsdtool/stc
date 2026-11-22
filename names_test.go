@@ -1,7 +1,7 @@
 package main_test
 
-// Tests of ADR-0708, «Шаблоны вида заготовки»: the name forms snake, Camel, camel and base of a
-// value, seen in the file a template gives.
+// Tests of ADR-0708, «Шаблоны вида заготовки»: the name forms words, snake, Camel, camel and base
+// of a value, seen in the file a template gives.
 
 import (
 	"math/rand/v2"
@@ -40,6 +40,10 @@ func TestBop_Run_NameForm_GivesWordsOfValue(test *testing.T) {
 		{name: "camel of upper camel", form: "camel", value: "HTTPServer", want: "httpServer"},
 		{name: "base of path", form: "base", value: "domain/notification_journal", want: "notification_journal"},
 		{name: "base of one element", form: "base", value: "domain", want: "domain"},
+		{name: "words of upper camel", form: "words", value: "OpenAppeal", want: "open appeal"},
+		{name: "words of snake", form: "words", value: "open_appeal", want: "open appeal"},
+		{name: "words of initialism run", form: "words", value: "HTTPServer", want: "http server"},
+		{name: "words of one word", form: "words", value: "appeal", want: "appeal"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -73,6 +77,7 @@ func TestBop_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 		{name: "digit first", form: "snake", value: "1st_item"},
 		{name: "not Latin", form: "Camel", value: "открыть"},
 		{name: "dot", form: "camel", value: "open.appeal"},
+		{name: "words of space", form: "words", value: "open appeal"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
@@ -93,12 +98,13 @@ func TestBop_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 }
 
 // ADR-0708, «Шаблоны вида заготовки», property: a value bop accepts has the same words as its snake
-// form, so snake is idempotent and Camel and camel of the snake form are those of the value.
+// form, so snake is idempotent and Camel, camel and words of the snake form are those of the value.
 func TestBop_Run_AcceptedValue_FormsAgreeWithSnake(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{"k/out.txt.tmpl": templateFile(
-		"{{snake .name}} {{Camel .name}} {{camel .name}}|{{snake (snake .name)}} {{Camel (snake .name)}} {{camel (snake .name)}}")})
+		"{{snake .name}} {{Camel .name}} {{camel .name}} {{words .name}}|"+
+			"{{snake (snake .name)}} {{Camel (snake .name)}} {{camel (snake .name)}} {{words (snake .name)}}")})
 	random := rand.New(rand.NewPCG(1, 2))
 	const alphabet = "aBc1_-xYZ"
 	accepted := 0

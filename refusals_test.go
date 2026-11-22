@@ -122,6 +122,26 @@ func TestBop_Run_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want:      `bop: templates directory "t/k/a.txt.tmpl" does not exist: check -templates` + "\n",
 		},
 		{
+			name:      "output directory absent, before kind stage",
+			templates: twoKinds,
+			args:      []string{"-templates", "t", "-out", "o/none", "KIND=x"},
+			want:      `bop: output directory "o/none" does not exist: check -out` + "\n",
+		},
+		{
+			name:      "output directory is a file",
+			templates: twoKinds,
+			args:      []string{"-templates", "t", "-out", "t/k/a.txt.tmpl", "KIND=k"},
+			want:      `bop: output directory "t/k/a.txt.tmpl" does not exist: check -out` + "\n",
+		},
+		{
+			name:      "output directory absent with other reasons of values stage",
+			templates: twoKinds,
+			args:      []string{"-out", "o/none", "KIND=k", "open"},
+			want: "bop: no templates directory: add -templates <dir>\n" +
+				`bop: output directory "o/none" does not exist: check -out` + "\n" +
+				`bop: argument "open" is not KEY=VALUE: write, for example, NAME=open_appeal` + "\n",
+		},
+		{
 			name:      "no kind with kinds",
 			templates: twoKinds,
 			args:      []string{"-templates", "t"},
@@ -236,6 +256,13 @@ func TestBop_Run_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			templates: oneTemplate("a.go.tmpl", "package p\nfunc f() { ) }\nfunc g() { ) }\n"),
 			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
 			want:      `bop: template "a.go.tmpl" gives invalid Go in "a.go": 2:12: expected statement, found ')'` + "\n",
+		},
+		{
+			name:      "NEXT.md.tmpl first, before a template earlier in path order",
+			templates: fstest.MapFS{"k/A.txt.tmpl": templateFile("{{.first}}"), "k/NEXT.md.tmpl": templateFile("{{.second}}")},
+			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
+			want: `bop: template "NEXT.md.tmpl" needs "SECOND": add SECOND=<value>` + "\n" +
+				`bop: template "A.txt.tmpl" needs "FIRST": add FIRST=<value>` + "\n",
 		},
 		{
 			name:      "two reasons of templates stage in template path order",
