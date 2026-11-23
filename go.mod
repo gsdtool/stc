@@ -1,3 +1,3 @@
-module tramflow.local/tools/bop
+module bop
 
 go 1.26.0
