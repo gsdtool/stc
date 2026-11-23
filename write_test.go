@@ -1,7 +1,7 @@
 package main_test
 
-// Tests of ADR-0708, «План до записи, запись без частичного итога»: an existing file is a refusal
-// before any write, and a failed write removes what the run created.
+// Tests of the plan before the write: an existing file is a refusal before any write, and a failed
+// write undoes what the run changed.
 
 import (
 	"os"
@@ -11,7 +11,7 @@ import (
 	"testing/fstest"
 )
 
-// ADR-0708, «План до записи, запись без частичного итога»: bop does not overwrite an existing file
+// bop does not overwrite an existing file
 // and, refusing, writes none of the other files either.
 func TestBop_Run_FileExists_KeepsFileAndWritesNothing(test *testing.T) {
 	test.Parallel()
@@ -43,7 +43,7 @@ func TestBop_Run_FileExists_KeepsFileAndWritesNothing(test *testing.T) {
 	}
 }
 
-// ADR-0708, «Что видит пользователь», failed write: the parent of the last file is an existing
+// Failed write: the parent of the last file is an existing
 // file, so the plan passes and the write fails; the run removes the file and directory it created
 // and exits 2.
 func TestBop_Run_WriteFails_RemovesWhatRunCreated(test *testing.T) {
@@ -68,7 +68,7 @@ func TestBop_Run_WriteFails_RemovesWhatRunCreated(test *testing.T) {
 			result := fixture.run("-templates", "t", "-out", "o", "KIND=k")
 
 			// Assert
-			prefix, suffix := `bop: writing "`+testCase.failingPath+`" failed: `, "; files written by this run are removed\n"
+			prefix, suffix := `bop: writing "`+testCase.failingPath+`" failed: `, "; the changes of this run are undone\n"
 			if !strings.HasPrefix(result.stderr, prefix) || !strings.HasSuffix(result.stderr, suffix) || strings.Count(result.stderr, "\n") != 1 {
 				test.Errorf("stderr = %q, want one line %q<OS error>%q", result.stderr, prefix, suffix)
 			}

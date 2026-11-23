@@ -34,10 +34,20 @@ type plannedFile struct {
 	content []byte
 }
 
+// plannedUpdate is one existing file the run changes: its content when planned, which the write
+// checks is still there, and its new content.
+type plannedUpdate struct {
+	path     string // output path from the output directory, slash-separated and clean
+	original []byte
+	content  []byte
+	mode     fs.FileMode // permissions of the file, kept by the write
+}
+
 // writePlan is everything a run writes and prints, built before the first write to disk.
 type writePlan struct {
-	files []plannedFile // in output path order
-	next  string        // executed NEXT.md.tmpl, empty without it
+	files   []plannedFile   // in output path order
+	updates []plannedUpdate // in output path order, each with a changed content
+	next    string          // executed NEXT.md.tmpl, empty without it
 }
 
 // buildPlan executes every template of kind and its path with values and checks the results
@@ -62,7 +72,15 @@ func buildPlan(templatesDirectory, kind, outputDirectory string, values map[stri
 	plan.next = next
 
 	templateByPath := map[string]string{}
+	updateByPath := map[string]*plannedUpdate{}
 	for _, templatePath := range templatePaths {
+		if target, anchor, isInsert := insertTemplate(templatePath); isInsert {
+			if refusal := planInsert(kindDirectory, templatePath, target, anchor, outputDirectory, values, updateByPath); refusal != "" {
+				refusals = append(refusals, refusal)
+			}
+			continue
+		}
+
 		file, refusal := planFile(kindDirectory, templatePath, outputDirectory, values, templateByPath)
 		if refusal != "" {
 			refusals = append(refusals, refusal)
@@ -73,6 +91,7 @@ func buildPlan(templatesDirectory, kind, outputDirectory string, values map[stri
 	}
 
 	slices.SortFunc(plan.files, func(first, second plannedFile) int { return strings.Compare(first.path, second.path) })
+	plan.updates = finishUpdates(updateByPath)
 	return plan, refusals
 }
 
@@ -131,10 +150,10 @@ func planFile(kindDirectory, templatePath, outputDirectory string, values, templ
 		return plannedFile{}, refusal
 	}
 
-	if !validOutputPath(outputPath) {
-		return plannedFile{}, fmt.Sprintf(msgPathOutside, templatePath, outputPath)
+	outputPath, refusal = checkOutputPath(templatePath, outputPath)
+	if refusal != "" {
+		return plannedFile{}, refusal
 	}
-	outputPath = path.Clean(outputPath)
 	if other, taken := templateByPath[outputPath]; taken {
 		return plannedFile{}, fmt.Sprintf(msgSamePath, other, templatePath, outputPath)
 	}
@@ -194,6 +213,15 @@ func executionRefusal(templatePath string, err error, values map[string]string) 
 		}
 	}
 	return fmt.Sprintf(msgTemplateFailed, templatePath, err.Error())
+}
+
+// checkOutputPath gives outputPath cleaned, or the refusal line of a path outside the output
+// directory.
+func checkOutputPath(templatePath, outputPath string) (string, string) {
+	if !validOutputPath(outputPath) {
+		return "", fmt.Sprintf(msgPathOutside, templatePath, outputPath)
+	}
+	return path.Clean(outputPath), ""
 }
 
 // validOutputPath says outputPath is a relative slash path that stays under the output directory,

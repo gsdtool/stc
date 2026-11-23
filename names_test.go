@@ -1,6 +1,6 @@
 package main_test
 
-// Tests of ADR-0708, «Шаблоны вида заготовки»: the name forms words, snake, Camel, camel and base
+// Tests of the template functions: the name forms words, snake, Camel, camel and base
 // of a value, seen in the file a template gives.
 
 import (
@@ -12,7 +12,7 @@ import (
 	"testing/fstest"
 )
 
-// ADR-0708, «Шаблоны вида заготовки»: words split at _ and -, at a lower-case letter or digit
+// Words split at _ and -, at a lower-case letter or digit
 // before an upper-case one and before the last upper-case letter of a run followed by a lower-case
 // one; Camel writes Go initialisms in upper case.
 func TestBop_Run_NameForm_GivesWordsOfValue(test *testing.T) {
@@ -65,7 +65,7 @@ func TestBop_Run_NameForm_GivesWordsOfValue(test *testing.T) {
 	}
 }
 
-// ADR-0708, «Шаблоны вида заготовки»: only Latin letters and digits, a letter first, no empty
+// Only Latin letters and digits, a letter first, no empty
 // word; otherwise the template is a refusal and nothing is written.
 func TestBop_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 	test.Parallel()
@@ -97,7 +97,7 @@ func TestBop_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 	}
 }
 
-// ADR-0708, «Шаблоны вида заготовки», property: a value bop accepts has the same words as its snake
+// Property: a value bop accepts has the same words as its snake
 // form, so snake is idempotent and Camel, camel and words of the snake form are those of the value.
 func TestBop_Run_AcceptedValue_FormsAgreeWithSnake(test *testing.T) {
 	test.Parallel()

@@ -1,6 +1,6 @@
 package main_test
 
-// Tests of ADR-0708, «Что видит пользователь», refusals: a line per reason in stderr, exit code 1,
+// Tests of refusals: a line per reason in stderr, exit code 1,
 // nothing written; the reasons of one stage at once, in template path order; a refused stage stops
 // the next.
 
@@ -13,7 +13,7 @@ import (
 	"testing/fstest"
 )
 
-// ADR-0708, «Что видит пользователь»: each refusal line of the table, literally.
+// Each refusal line, literally.
 func TestBop_Run_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 	test.Parallel()
 	// A file beside the kind directories is not a kind.
@@ -293,7 +293,7 @@ func TestBop_Run_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 	}
 }
 
-// ADR-0708, «Что видит пользователь»: a template that cannot be read is a refusal with the OS error.
+// A template that cannot be read is a refusal with the OS error.
 func TestBop_Run_TemplateUnreadable_RefusesWithOSError(test *testing.T) {
 	if runtime.GOOS == "windows" {
 		test.Skip("a symbolic link needs a privilege on windows")

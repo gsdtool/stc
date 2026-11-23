@@ -1,13 +1,15 @@
-// Package main is bop, a scaffolding tool: from the templates of one kind and KEY=VALUE values it
-// creates new files once, never overwriting or appending to an existing file, and prints what to
-// add by hand. It knows nothing about the project that calls it: every path, name and kind comes
-// from the templates directory and the command line.
+// Command bop is a scaffolding tool: from the templates of one kind and KEY=VALUE values it creates
+// new files, inserts text into existing files at marker lines, and prints what is left to do by
+// hand. It never overwrites a file, so a file written by hand is never spoiled. It knows nothing
+// about the project that calls it: every path, name and kind comes from the templates directory
+// and the command line.
 //
 // Read from run: the values and flags are checked, then the kind, then the templates; a refusal at
 // one stage prints all its lines and stops before the next. buildPlan in plan.go executes every
-// template and its path and checks the output before anything is written; writeFiles in write.go
-// writes the plan and rolls the run back on a failure; names.go gives the name forms of a value.
-// Exit code 0 is success, 1 a refusal with nothing changed on disk, 2 a failed write.
+// template and its path and checks the output before anything is written; insert.go places the
+// text of insert templates at their markers; writeFiles in write.go writes the plan and undoes the
+// run on a failure; names.go gives the name forms of a value. Exit code 0 is success, 1 a refusal
+// with nothing changed on disk, 2 a failed write.
 package main
 
 import (
@@ -16,8 +18,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -27,7 +29,14 @@ import (
 // with %q, so it stands apart from the text around it and a control character in it cannot break
 // the line; reference text and error texts go as they are; values are never printed.
 const (
-	msgUsage                = "usage: bop -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]"
+	msgUsage = `usage: bop -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
+
+Creates the files of one kind from templates and inserts text into existing files at
+bop:<anchor> marker lines. bop never overwrites a file, and a refused run changes nothing.
+
+  -templates <dir>  templates directory, one subdirectory per kind
+  -out <dir>        directory the output paths start from (default ".")
+  -version          print the version and exit`
 	msgNoTemplatesFlag      = "bop: no templates directory: add -templates <dir>"
 	msgNotKeyValue          = "bop: argument %q is not KEY=VALUE: write, for example, NAME=open_appeal"
 	msgInvalidKey           = "bop: key %q is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _"
@@ -49,9 +58,18 @@ const (
 	msgSamePath             = "bop: templates %q and %q give the same file %q: fix the template paths"
 	msgFileExists           = "bop: file %q already exists: bop does not overwrite files; choose another value or remove the file yourself"
 	msgInvalidGo            = "bop: template %q gives invalid Go in %q: %s"
-	msgWriteFailed          = "bop: writing %q failed: %s; files written by this run are removed"
-	msgWriteFailedLeftovers = "bop: writing %q failed: %s; could not remove %s; remove them yourself"
+	msgTargetMissing        = "bop: template %q inserts into %q, which does not exist: create the file first or fix the template path"
+	msgTargetNotFile        = "bop: template %q inserts into %q, which is not a regular file"
+	msgTargetUnreadable     = "bop: template %q cannot read %q: %s"
+	msgNoMarker             = "bop: template %q inserts at bop:%s, but %q has no line with it: add a line with bop:%s where the text goes"
+	msgManyMarkers          = "bop: template %q inserts at bop:%s, but %q has %d lines with it: keep one"
+	msgMarkerInText         = "bop: template %q gives text with its own marker bop:%s: remove the marker from the template"
+	msgAlreadyInserted      = "bop: %q already has the text template %q inserts: bop does not insert it twice"
+	msgWriteFailed          = "bop: writing %q failed: %s; the changes of this run are undone"
+	msgWriteFailedLeftovers = "bop: writing %q failed: %s; could not undo the changes to %s; check them yourself"
 	msgCreated              = "created %s"
+	msgUpdated              = "updated %s"
+	msgVersion              = "bop %s"
 )
 
 // Exit codes: a refusal leaves the disk as it was, a failed write may not.
@@ -60,6 +78,10 @@ const (
 	exitRefusal      = 1
 	exitWriteFailure = 2
 )
+
+// version is set at release build time with -ldflags "-X main.version=v1.2.3"; without it the
+// module version from the build information is used, as go install gives it.
+var version = ""
 
 // kindKey is the value that selects the kind; bop treats every other key alike.
 const kindKey = "KIND"
@@ -70,12 +92,15 @@ func main() {
 
 // run creates the files of one kind from args and gives the exit code.
 func run(args []string, stdout, stderr io.Writer) int {
-	command, refusals, parseErr := readCommandLine(args, stderr)
+	command, refusals, parseErr := readCommandLine(args, stdout, stderr)
 	switch {
 	case errors.Is(parseErr, flag.ErrHelp):
 		return exitSuccess
 	case parseErr != nil:
 		return exitRefusal
+	case command.showVersion:
+		printLines(stdout, []string{fmt.Sprintf(msgVersion, currentVersion())})
+		return exitSuccess
 	case len(refusals) > 0:
 		return refuse(stderr, refusals)
 	}
@@ -90,12 +115,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return refuse(stderr, refusals)
 	}
 
-	if failure := writeFiles(command.outputDirectory, plan.files); failure != nil {
+	if failure := writeFiles(command.outputDirectory, plan); failure != nil {
 		printLines(stderr, []string{failure.String()})
 		return exitWriteFailure
 	}
 
-	printCreated(stdout, plan)
+	printSummary(stdout, plan)
 	return exitSuccess
 }
 
@@ -110,18 +135,29 @@ type commandLine struct {
 	templatesDirectory string
 	outputDirectory    string
 	values             map[string]string // by key as written, KIND among them
+	showVersion        bool
 }
 
-// readCommandLine reads the flags and KEY=VALUE values of args. A wrong flag is printed by the flag
-// package with the usage line and given as an error; the other refusals are lines.
-func readCommandLine(args []string, stderr io.Writer) (commandLine, []string, error) {
+// readCommandLine reads the flags and KEY=VALUE values of args. Help asked with -h is printed to
+// stdout; a wrong flag is printed by the flag package to stderr with the usage after it. Both are
+// given as an error; the other refusals are lines.
+func readCommandLine(args []string, stdout, stderr io.Writer) (commandLine, []string, error) {
 	flags := flag.NewFlagSet("bop", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.Usage = func() { printLines(stderr, []string{msgUsage}) }
+	flags.Usage = func() {}
 	templatesDirectory := flags.String("templates", "", "templates directory, one subdirectory per kind")
 	outputDirectory := flags.String("out", ".", "directory the output paths start from")
+	showVersion := flags.Bool("version", false, "print the version and exit")
 	if err := flags.Parse(args); err != nil {
+		usageOutput := stderr
+		if errors.Is(err, flag.ErrHelp) {
+			usageOutput = stdout
+		}
+		printLines(usageOutput, []string{msgUsage})
 		return commandLine{}, nil, fmt.Errorf("read flags: %w", err)
+	}
+	if *showVersion {
+		return commandLine{showVersion: true}, nil, nil
 	}
 
 	var refusals []string
@@ -202,11 +238,33 @@ func checkKind(templatesDirectory, kind string) []string {
 	}
 }
 
-// printCreated prints a line per created file, then the executed NEXT.md.tmpl after an empty line.
-func printCreated(stdout io.Writer, plan writePlan) {
-	lines := make([]string, 0, len(plan.files)+1)
+// currentVersion gives the version bop was built with, or devel for a build from a work tree.
+func currentVersion() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return "devel"
+}
+
+// printSummary prints a line per created or updated file in path order, then the executed
+// NEXT.md.tmpl after an empty line.
+func printSummary(stdout io.Writer, plan writePlan) {
+	type summaryLine struct{ path, text string }
+	summary := make([]summaryLine, 0, len(plan.files)+len(plan.updates))
 	for _, file := range plan.files {
-		lines = append(lines, fmt.Sprintf(msgCreated, filepath.ToSlash(file.path)))
+		summary = append(summary, summaryLine{file.path, fmt.Sprintf(msgCreated, file.path)})
+	}
+	for _, update := range plan.updates {
+		summary = append(summary, summaryLine{update.path, fmt.Sprintf(msgUpdated, update.path)})
+	}
+	slices.SortFunc(summary, func(first, second summaryLine) int { return strings.Compare(first.path, second.path) })
+
+	lines := make([]string, 0, len(summary)+1)
+	for _, line := range summary {
+		lines = append(lines, line.text)
 	}
 	if plan.next != "" {
 		lines = append(lines, "\n"+strings.TrimSuffix(plan.next, "\n"))
