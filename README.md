@@ -1,20 +1,20 @@
-# bop
+# stc
 
-bop is a scaffolding tool for any project. From a directory of templates and a few `KEY=VALUE`
-values it creates new files, inserts text into existing files at marker lines, and prints what is
-left to do by hand.
+stc, standard template construction, is a scaffolding tool for any project. From a directory of
+templates and a few `KEY=VALUE` values it creates new files, inserts text into existing files at
+marker lines, and prints what is left to do by hand.
 
-bop is safe to run on code written by hand:
+stc is safe to run on code written by hand:
 
 - it never overwrites a file, and inserts only at a marker you put in the file;
 - it checks everything first, so a refused run changes nothing on disk;
 - a failed write undoes the changes of the run.
 
-bop knows nothing about the project that calls it: every path, name and kind comes from the
+stc knows nothing about the project that calls it: every path, name and kind comes from the
 templates directory and the command line. It is a single binary with no dependencies.
 
 ```console
-$ bop -templates templates KIND=command NAME=say_goodbye
+$ stc -templates templates KIND=command NAME=say_goodbye
 updated commands.go
 created say_goodbye.go
 
@@ -25,7 +25,7 @@ Write the body of sayGoodbye in say_goodbye.go, then try it: go run . say_goodby
 
 ## Install
 
-bop needs Go 1.26 or newer. Clone the repository, then, from its directory, either install bop into
+stc needs Go 1.26 or newer. Clone the repository, then, from its directory, either install stc into
 `$(go env GOBIN)` (or `$(go env GOPATH)/bin`):
 
 ```sh
@@ -35,19 +35,19 @@ go install .
 or build the binary into a directory of your choice:
 
 ```sh
-go build -o <dir>/bop .
+go build -o <dir>/stc .
 ```
 
 ## Usage
 
 ```sh
-bop -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
+stc -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
 ```
 
 - `-templates <dir>`: the templates directory, one subdirectory per kind. Required.
 - `-out <dir>`: the directory output paths start from; `.` by default. It must exist.
 - `-version`: print the version and exit. `-h` prints the help.
-- `KIND=<kind>` selects `<templates>/<kind>/`. bop treats every other key alike.
+- `KIND=<kind>` selects `<templates>/<kind>/`. stc treats every other key alike.
 - A key is an uppercase Latin letter followed by uppercase letters, digits and `_`. A key is given
   once; a value has no control characters and is valid UTF-8.
 
@@ -80,13 +80,13 @@ templates must not give the same file. A created `.go` file is written in `go/fo
 ### Inserting into existing files
 
 A template named `<path>@<anchor>.tmpl` inserts its text into the existing file `<path>`, just
-above the one line that has the marker `bop:<anchor>`. The marker can be in any comment syntax, so
-bop works with any language:
+above the one line that has the marker `stc:<anchor>`. The marker can be in any comment syntax, so
+stc works with any language:
 
 ```go
 var usecases = []any{
 	NewCloseInvoice,
-	// bop:usecases
+	// stc:usecases
 }
 ```
 
@@ -97,7 +97,7 @@ above gives:
 var usecases = []any{
 	NewCloseInvoice,
 	NewOpenInvoice,
-	// bop:usecases
+	// stc:usecases
 }
 ```
 
@@ -147,7 +147,7 @@ the first word starts with a letter; any other value is a refusal.
   once, and a refused stage stops the run.
 - `2`, failed write: the files and directories created by this run are removed and the files it
   updated are restored. If some cannot be, stderr lists them. A file changed by someone else while
-  bop runs is not overwritten: that is a failed write too.
+  stc runs is not overwritten: that is a failed write too.
 
 Values are never printed in error lines.
 

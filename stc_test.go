@@ -1,6 +1,6 @@
 package main_test
 
-// Tests of what bop does as README.md describes it: bop is run as a built program, because its
+// Tests of what stc does as README.md describes it: stc is run as a built program, because its
 // package is main; a run gets templates in t/ and writes to o/ of its own directory.
 
 import (
@@ -15,40 +15,40 @@ import (
 	"testing/fstest"
 )
 
-const usageLine = `usage: bop -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
+const usageLine = `usage: stc -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
 
 Creates the files of one kind from templates and inserts text into existing files at
-bop:<anchor> marker lines. bop never overwrites a file, and a refused run changes nothing.
+stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
 
   -templates <dir>  templates directory, one subdirectory per kind
   -out <dir>        directory the output paths start from (default ".")
   -version          print the version and exit
 `
 
-// fixture is a built bop and the directory its runs start in: templates in t/, output in o/.
+// fixture is a built stc and the directory its runs start in: templates in t/, output in o/.
 type fixture struct {
 	test *testing.T
-	bop  string
+	stc  string
 	root string
 }
 
-// outcome is what one run of bop printed and its exit code.
+// outcome is what one run of stc printed and its exit code.
 type outcome struct {
 	stdout string
 	stderr string
 	code   int
 }
 
-// newFixture builds bop and puts templates, one directory per kind, in t/ next to an empty o/.
+// newFixture builds stc and puts templates, one directory per kind, in t/ next to an empty o/.
 func newFixture(test *testing.T, templates fs.FS) fixture {
 	test.Helper()
-	bop := filepath.Join(test.TempDir(), "bop")
+	stc := filepath.Join(test.TempDir(), "stc")
 	if runtime.GOOS == "windows" {
-		bop += ".exe"
+		stc += ".exe"
 	}
-	build := exec.CommandContext(test.Context(), "go", "build", "-o", bop, ".")
+	build := exec.CommandContext(test.Context(), "go", "build", "-o", stc, ".")
 	if output, err := build.CombinedOutput(); err != nil {
-		test.Fatalf("build bop: %v\n%s", err, output)
+		test.Fatalf("build stc: %v\n%s", err, output)
 	}
 
 	root := test.TempDir()
@@ -58,19 +58,19 @@ func newFixture(test *testing.T, templates fs.FS) fixture {
 	if err := os.Mkdir(filepath.Join(root, "o"), 0o755); err != nil {
 		test.Fatal(err)
 	}
-	return fixture{test: test, bop: bop, root: root}
+	return fixture{test: test, stc: stc, root: root}
 }
 
-// run runs bop with args in the fixture directory.
+// run runs stc with args in the fixture directory.
 func (fixture fixture) run(args ...string) outcome {
 	fixture.test.Helper()
-	command := exec.CommandContext(fixture.test.Context(), fixture.bop, args...)
+	command := exec.CommandContext(fixture.test.Context(), fixture.stc, args...)
 	command.Dir = fixture.root
 	var stdout, stderr strings.Builder
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
 	if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
-		fixture.test.Fatalf("run bop: %v", err)
+		fixture.test.Fatalf("run stc: %v", err)
 	}
 	return outcome{stdout: stdout.String(), stderr: stderr.String(), code: command.ProcessState.ExitCode()}
 }
@@ -108,7 +108,7 @@ func templateFile(text string) *fstest.MapFile {
 // Success: a line per file in output path order, an empty
 // line, the executed NEXT.md.tmpl; -out is the current directory by default; an existing directory
 // is kept; Go output is go/format output.
-func TestBop_Run_Kind_CreatesFilesAndPrintsNext(test *testing.T) {
+func TestStc_Run_Kind_CreatesFilesAndPrintsNext(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{
@@ -140,7 +140,7 @@ func TestBop_Run_Kind_CreatesFilesAndPrintsNext(test *testing.T) {
 }
 
 // -h prints the usage to stdout and exits 0.
-func TestBop_Run_Help_PrintsUsageAndExitsZero(test *testing.T) {
+func TestStc_Run_Help_PrintsUsageAndExitsZero(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{"k/a.txt.tmpl": templateFile("a")})
@@ -155,7 +155,7 @@ func TestBop_Run_Help_PrintsUsageAndExitsZero(test *testing.T) {
 }
 
 // -version prints the version to stdout and exits 0, whatever else is given.
-func TestBop_Run_Version_PrintsVersionAndExitsZero(test *testing.T) {
+func TestStc_Run_Version_PrintsVersionAndExitsZero(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{"k/a.txt.tmpl": templateFile("a")})
@@ -164,8 +164,8 @@ func TestBop_Run_Version_PrintsVersionAndExitsZero(test *testing.T) {
 	result := fixture.run("-version", "KIND=none")
 
 	// Assert
-	if !strings.HasPrefix(result.stdout, "bop ") || strings.Count(result.stdout, "\n") != 1 || result.stderr != "" || result.code != 0 {
-		test.Errorf("run = %+v, want one line \"bop <version>\" and exit code 0", result)
+	if !strings.HasPrefix(result.stdout, "stc ") || strings.Count(result.stdout, "\n") != 1 || result.stderr != "" || result.code != 0 {
+		test.Errorf("run = %+v, want one line \"stc <version>\" and exit code 0", result)
 	}
 	fixture.assertNothingWritten()
 }

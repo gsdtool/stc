@@ -1,8 +1,8 @@
-// Command bop is a scaffolding tool: from the templates of one kind and KEY=VALUE values it creates
-// new files, inserts text into existing files at marker lines, and prints what is left to do by
-// hand. It never overwrites a file, so a file written by hand is never spoiled. It knows nothing
-// about the project that calls it: every path, name and kind comes from the templates directory
-// and the command line.
+// Command stc (standard template construction) is a scaffolding tool: from the templates of one
+// kind and KEY=VALUE values it creates new files, inserts text into existing files at marker lines,
+// and prints what is left to do by hand. It never overwrites a file, so a file written by hand is
+// never spoiled. It knows nothing about the project that calls it: every path, name and kind comes
+// from the templates directory and the command line.
 //
 // Read from run: the values and flags are checked, then the kind, then the templates; a refusal at
 // one stage prints all its lines and stops before the next. buildPlan in plan.go executes every
@@ -25,51 +25,51 @@ import (
 	"unicode/utf8"
 )
 
-// The lines bop prints. What a person typed or named (arguments, keys, kinds, paths) goes quoted
+// The lines stc prints. What a person typed or named (arguments, keys, kinds, paths) goes quoted
 // with %q, so it stands apart from the text around it and a control character in it cannot break
 // the line; reference text and error texts go as they are; values are never printed.
 const (
-	msgUsage = `usage: bop -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
+	msgUsage = `usage: stc -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
 
 Creates the files of one kind from templates and inserts text into existing files at
-bop:<anchor> marker lines. bop never overwrites a file, and a refused run changes nothing.
+stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
 
   -templates <dir>  templates directory, one subdirectory per kind
   -out <dir>        directory the output paths start from (default ".")
   -version          print the version and exit`
-	msgNoTemplatesFlag      = "bop: no templates directory: add -templates <dir>"
-	msgNotKeyValue          = "bop: argument %q is not KEY=VALUE: write, for example, NAME=open_appeal"
-	msgInvalidKey           = "bop: key %q is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _"
-	msgKeyTwice             = "bop: key %q is given twice: keep one value"
-	msgControlValue         = "bop: value of %q has a control character or is not UTF-8: remove it"
-	msgNoOutputDirectory    = "bop: output directory %q does not exist: check -out"
-	msgNoTemplatesDirectory = "bop: templates directory %q does not exist: check -templates"
-	msgNoKind               = "bop: no kind: add KIND=<kind>; kinds: %s"
-	msgNoKindNoKinds        = "bop: no kind, and %q has no kinds: put templates in %s/<kind>/"
-	msgUnknownKind          = "bop: kind %q is not in %q; kinds: %s"
-	msgUnknownKindNoKinds   = "bop: kind %q does not exist, and %q has no kinds: put templates in %s/<kind>/"
-	msgKindWithoutTemplates = "bop: kind %q has no templates: put *.tmpl files in %q"
-	msgTemplateUnreadable   = "bop: template %q cannot be read: %s"
-	msgTemplateParse        = "bop: template %q does not parse: %s"
-	msgTemplateNeedsKey     = "bop: template %q needs %q: add %s=<value>"
-	msgTemplateNotWords     = "bop: template %q: value of %q is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
-	msgTemplateFailed       = "bop: template %q failed: %s"
-	msgPathOutside          = "bop: template %q gives path %q outside the output directory: a path must be relative, without .. and empty parts"
-	msgSamePath             = "bop: templates %q and %q give the same file %q: fix the template paths"
-	msgFileExists           = "bop: file %q already exists: bop does not overwrite files; choose another value or remove the file yourself"
-	msgInvalidGo            = "bop: template %q gives invalid Go in %q: %s"
-	msgTargetMissing        = "bop: template %q inserts into %q, which does not exist: create the file first or fix the template path"
-	msgTargetNotFile        = "bop: template %q inserts into %q, which is not a regular file"
-	msgTargetUnreadable     = "bop: template %q cannot read %q: %s"
-	msgNoMarker             = "bop: template %q inserts at bop:%s, but %q has no line with it: add a line with bop:%s where the text goes"
-	msgManyMarkers          = "bop: template %q inserts at bop:%s, but %q has %d lines with it: keep one"
-	msgMarkerInText         = "bop: template %q gives text with its own marker bop:%s: remove the marker from the template"
-	msgAlreadyInserted      = "bop: %q already has the text template %q inserts: bop does not insert it twice"
-	msgWriteFailed          = "bop: writing %q failed: %s; the changes of this run are undone"
-	msgWriteFailedLeftovers = "bop: writing %q failed: %s; could not undo the changes to %s; check them yourself"
+	msgNoTemplatesFlag      = "stc: no templates directory: add -templates <dir>"
+	msgNotKeyValue          = "stc: argument %q is not KEY=VALUE: write, for example, NAME=open_appeal"
+	msgInvalidKey           = "stc: key %q is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _"
+	msgKeyTwice             = "stc: key %q is given twice: keep one value"
+	msgControlValue         = "stc: value of %q has a control character or is not UTF-8: remove it"
+	msgNoOutputDirectory    = "stc: output directory %q does not exist: check -out"
+	msgNoTemplatesDirectory = "stc: templates directory %q does not exist: check -templates"
+	msgNoKind               = "stc: no kind: add KIND=<kind>; kinds: %s"
+	msgNoKindNoKinds        = "stc: no kind, and %q has no kinds: put templates in %s/<kind>/"
+	msgUnknownKind          = "stc: kind %q is not in %q; kinds: %s"
+	msgUnknownKindNoKinds   = "stc: kind %q does not exist, and %q has no kinds: put templates in %s/<kind>/"
+	msgKindWithoutTemplates = "stc: kind %q has no templates: put *.tmpl files in %q"
+	msgTemplateUnreadable   = "stc: template %q cannot be read: %s"
+	msgTemplateParse        = "stc: template %q does not parse: %s"
+	msgTemplateNeedsKey     = "stc: template %q needs %q: add %s=<value>"
+	msgTemplateNotWords     = "stc: template %q: value of %q is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
+	msgTemplateFailed       = "stc: template %q failed: %s"
+	msgPathOutside          = "stc: template %q gives path %q outside the output directory: a path must be relative, without .. and empty parts"
+	msgSamePath             = "stc: templates %q and %q give the same file %q: fix the template paths"
+	msgFileExists           = "stc: file %q already exists: stc does not overwrite files; choose another value or remove the file yourself"
+	msgInvalidGo            = "stc: template %q gives invalid Go in %q: %s"
+	msgTargetMissing        = "stc: template %q inserts into %q, which does not exist: create the file first or fix the template path"
+	msgTargetNotFile        = "stc: template %q inserts into %q, which is not a regular file"
+	msgTargetUnreadable     = "stc: template %q cannot read %q: %s"
+	msgNoMarker             = "stc: template %q inserts at stc:%s, but %q has no line with it: add a line with stc:%s where the text goes"
+	msgManyMarkers          = "stc: template %q inserts at stc:%s, but %q has %d lines with it: keep one"
+	msgMarkerInText         = "stc: template %q gives text with its own marker stc:%s: remove the marker from the template"
+	msgAlreadyInserted      = "stc: %q already has the text template %q inserts: stc does not insert it twice"
+	msgWriteFailed          = "stc: writing %q failed: %s; the changes of this run are undone"
+	msgWriteFailedLeftovers = "stc: writing %q failed: %s; could not undo the changes to %s; check them yourself"
 	msgCreated              = "created %s"
 	msgUpdated              = "updated %s"
-	msgVersion              = "bop %s"
+	msgVersion              = "stc %s"
 )
 
 // Exit codes: a refusal leaves the disk as it was, a failed write may not.
@@ -83,7 +83,7 @@ const (
 // module version from the build information is used, as go install gives it.
 var version = ""
 
-// kindKey is the value that selects the kind; bop treats every other key alike.
+// kindKey is the value that selects the kind; stc treats every other key alike.
 const kindKey = "KIND"
 
 func main() {
@@ -142,7 +142,7 @@ type commandLine struct {
 // stdout; a wrong flag is printed by the flag package to stderr with the usage after it. Both are
 // given as an error; the other refusals are lines.
 func readCommandLine(args []string, stdout, stderr io.Writer) (commandLine, []string, error) {
-	flags := flag.NewFlagSet("bop", flag.ContinueOnError)
+	flags := flag.NewFlagSet("stc", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {}
 	templatesDirectory := flags.String("templates", "", "templates directory, one subdirectory per kind")
@@ -238,7 +238,7 @@ func checkKind(templatesDirectory, kind string) []string {
 	}
 }
 
-// currentVersion gives the version bop was built with, or devel for a build from a work tree.
+// currentVersion gives the version stc was built with, or devel for a build from a work tree.
 func currentVersion() string {
 	if version != "" {
 		return version

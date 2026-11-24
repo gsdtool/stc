@@ -15,7 +15,7 @@ import (
 // Words split at _ and -, at a lower-case letter or digit
 // before an upper-case one and before the last upper-case letter of a run followed by a lower-case
 // one; Camel writes Go initialisms in upper case.
-func TestBop_Run_NameForm_GivesWordsOfValue(test *testing.T) {
+func TestStc_Run_NameForm_GivesWordsOfValue(test *testing.T) {
 	test.Parallel()
 	cases := []struct {
 		name  string
@@ -67,7 +67,7 @@ func TestBop_Run_NameForm_GivesWordsOfValue(test *testing.T) {
 
 // Only Latin letters and digits, a letter first, no empty
 // word; otherwise the template is a refusal and nothing is written.
-func TestBop_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
+func TestStc_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 	test.Parallel()
 	cases := []struct{ name, form, value string }{
 		{name: "space", form: "snake", value: "open appeal"},
@@ -97,9 +97,9 @@ func TestBop_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 	}
 }
 
-// Property: a value bop accepts has the same words as its snake
+// Property: a value stc accepts has the same words as its snake
 // form, so snake is idempotent and Camel, camel and words of the snake form are those of the value.
-func TestBop_Run_AcceptedValue_FormsAgreeWithSnake(test *testing.T) {
+func TestStc_Run_AcceptedValue_FormsAgreeWithSnake(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{"k/out.txt.tmpl": templateFile(

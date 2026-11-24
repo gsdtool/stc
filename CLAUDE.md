@@ -2,11 +2,11 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## What bop is
+## What stc is
 
 A scaffolding CLI (Go, standard library only, single `main` package): from `<templates>/<kind>/*.tmpl`
 and `KEY=VALUE` arguments it creates new files (`<path>.tmpl`), inserts text into existing files above
-a `bop:<anchor>` marker line (`<path>@<anchor>.tmpl`), then prints the executed `NEXT.md.tmpl`. It must
+a `stc:<anchor>` marker line (`<path>@<anchor>.tmpl`), then prints the executed `NEXT.md.tmpl`. It must
 stay project-agnostic: no paths, names or kinds hard-coded. README.md is the spec of user-facing
 behavior (flags, template naming, functions, output lines, exit codes) — keep it and CHANGELOG.md in
 sync with any behavior change.
@@ -18,8 +18,8 @@ GitHub is only a code host: do not add CI workflows or release automation.
 ```sh
 make check    # go vet, gofmt check, go test -race -count=1 -shuffle=on, go mod tidy -diff
 make test     # go test -short: skips the example test, which builds and runs examples/project
-make build    # bin/bop
-go test -run TestBop_Run_Insert_InsertsAboveMarker .   # one test
+make build    # bin/stc
+go test -run TestStc_Run_Insert_InsertsAboveMarker .   # one test
 ```
 
 ## Architecture
@@ -43,11 +43,11 @@ plan stage), `2` failed write (undone). `names.go` implements the template funct
 
 ## Conventions
 
-- Every line bop prints is a `msg*` constant in `main.go`. Human-typed input (args, keys, kinds, paths)
+- Every line stc prints is a `msg*` constant in `main.go`. Human-typed input (args, keys, kinds, paths)
   is formatted with `%q`; **values are never printed** in error lines.
-- Tests are black-box (`package main_test`): `newFixture` in `bop_test.go` builds the binary, copies a
-  templates `fs.FS` into `t/`, and runs bop with `o/` as output. Assert on stdout/stderr/exit code and
-  disk state. Test names follow `TestBop_Run_<Situation>_<Outcome>`; refusal lines are asserted literally.
+- Tests are black-box (`package main_test`): `newFixture` in `stc_test.go` builds the binary, copies a
+  templates `fs.FS` into `t/`, and runs stc with `o/` as output. Assert on stdout/stderr/exit code and
+  disk state. Test names follow `TestStc_Run_<Situation>_<Outcome>`; refusal lines are asserted literally.
 - `examples/project` is a separate Go module (own `go.mod`), so `./...` excludes it; `example_test.go`
   runs the example kind on a copy and `go run`s the result.
 - `.gitattributes` forces LF: tests compare bytes.

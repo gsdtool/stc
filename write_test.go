@@ -11,9 +11,9 @@ import (
 	"testing/fstest"
 )
 
-// bop does not overwrite an existing file
+// stc does not overwrite an existing file
 // and, refusing, writes none of the other files either.
-func TestBop_Run_FileExists_KeepsFileAndWritesNothing(test *testing.T) {
+func TestStc_Run_FileExists_KeepsFileAndWritesNothing(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{
@@ -29,7 +29,7 @@ func TestBop_Run_FileExists_KeepsFileAndWritesNothing(test *testing.T) {
 
 	// Assert
 	want := outcome{
-		stderr: `bop: file "old.txt" already exists: bop does not overwrite files; choose another value or remove the file yourself` + "\n",
+		stderr: `stc: file "old.txt" already exists: stc does not overwrite files; choose another value or remove the file yourself` + "\n",
 		code:   1,
 	}
 	if result != want {
@@ -46,7 +46,7 @@ func TestBop_Run_FileExists_KeepsFileAndWritesNothing(test *testing.T) {
 // Failed write: the parent of the last file is an existing
 // file, so the plan passes and the write fails; the run removes the file and directory it created
 // and exits 2.
-func TestBop_Run_WriteFails_RemovesWhatRunCreated(test *testing.T) {
+func TestStc_Run_WriteFails_RemovesWhatRunCreated(test *testing.T) {
 	test.Parallel()
 	cases := []struct{ name, failingTemplate, failingPath string }{
 		{name: "file fails", failingTemplate: "k/z/b.txt.tmpl", failingPath: "z/b.txt"},
@@ -68,7 +68,7 @@ func TestBop_Run_WriteFails_RemovesWhatRunCreated(test *testing.T) {
 			result := fixture.run("-templates", "t", "-out", "o", "KIND=k")
 
 			// Assert
-			prefix, suffix := `bop: writing "`+testCase.failingPath+`" failed: `, "; the changes of this run are undone\n"
+			prefix, suffix := `stc: writing "`+testCase.failingPath+`" failed: `, "; the changes of this run are undone\n"
 			if !strings.HasPrefix(result.stderr, prefix) || !strings.HasSuffix(result.stderr, suffix) || strings.Count(result.stderr, "\n") != 1 {
 				test.Errorf("stderr = %q, want one line %q<OS error>%q", result.stderr, prefix, suffix)
 			}

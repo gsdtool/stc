@@ -18,8 +18,8 @@ const (
 	directoryPermission os.FileMode = 0o755
 )
 
-// errChangedSincePlan is the failure of an update whose file changed after bop read it.
-var errChangedSincePlan = errors.New("the file changed while bop was running")
+// errChangedSincePlan is the failure of an update whose file changed after stc read it.
+var errChangedSincePlan = errors.New("the file changed while stc was running")
 
 // writeFailure is a write that failed: the path and error of the failure, and what the undo
 // could not restore or remove.
@@ -87,7 +87,7 @@ func createAll(outputDirectory string, files []plannedFile, created *[]string) *
 
 // updateAll replaces the content of each planned update, adding each replaced file to updated. A
 // file whose content is no longer the one planned is left untouched, so a change made by hand
-// while bop was running is never lost.
+// while stc was running is never lost.
 func updateAll(outputDirectory string, updates []plannedUpdate, updated *[]plannedUpdate) *writeFailure {
 	for _, update := range updates {
 		fullPath := filepath.Join(outputDirectory, filepath.FromSlash(update.path))
@@ -109,7 +109,7 @@ func updateAll(outputDirectory string, updates []plannedUpdate, updated *[]plann
 // replaceFile gives the file at fullPath content and mode at once: it writes a temporary file
 // beside it and renames it over the file, so a failure leaves either the old file or the new one.
 func replaceFile(fullPath string, content []byte, mode fs.FileMode) error {
-	temporary, err := os.CreateTemp(filepath.Dir(fullPath), "."+filepath.Base(fullPath)+".bop-*")
+	temporary, err := os.CreateTemp(filepath.Dir(fullPath), "."+filepath.Base(fullPath)+".stc-*")
 	if err != nil {
 		return fmt.Errorf("create temporary file: %w", err)
 	}

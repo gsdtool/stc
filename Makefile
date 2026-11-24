@@ -12,7 +12,7 @@ test:
 	go test -short ./...
 
 build:
-	go build -trimpath -o bin/bop .
+	go build -trimpath -o bin/stc .
 
 install:
 	go install -trimpath .

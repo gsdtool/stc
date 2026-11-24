@@ -1,7 +1,7 @@
 package main_test
 
 // Tests of insert templates: <file>@<anchor>.tmpl puts its text into an existing file just above
-// the line with the marker bop:<anchor>, or refuses and leaves every file as it was.
+// the line with the marker stc:<anchor>, or refuses and leaves every file as it was.
 
 import (
 	"os"
@@ -29,14 +29,14 @@ const routesGo = `package app
 
 var routes = map[string]string{
 	"home": "home",
-	// bop:routes
+	// stc:routes
 }
 `
 
 // Success: the text goes above the marker with its indentation, the marker stays last, so a second
 // run lands below the first; a Go file in go/format form is formatted again; created and updated
 // files are printed together in path order.
-func TestBop_Run_Insert_InsertsAboveMarker(test *testing.T) {
+func TestStc_Run_Insert_InsertsAboveMarker(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{
@@ -63,7 +63,7 @@ var routes = map[string]string{
 	"home":        "home",
 	"open_appeal": "OpenAppeal",
 	"close":       "close",
-	// bop:routes
+	// stc:routes
 }
 `
 	if got := fixture.read("o/app/routes.go"); got != want {
@@ -74,13 +74,13 @@ var routes = map[string]string{
 // The text fits the file: blank lines stay blank, lines end as the marker line does, a marker
 // is matched in any comment syntax but not inside a longer anchor, and the file keeps its
 // permissions.
-func TestBop_Run_Insert_FitsIndentationAndLineEnds(test *testing.T) {
+func TestStc_Run_Insert_FitsIndentationAndLineEnds(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{
 		"k/config.yaml@services.tmpl": templateFile("{{.name}}:\n\n  image: {{.name}}\n"),
 	})
-	fixture.write("o/config.yaml", "services:\r\n  # bop:services-old\r\n  # bop:services\r\n")
+	fixture.write("o/config.yaml", "services:\r\n  # stc:services-old\r\n  # stc:services\r\n")
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(filepath.Join(fixture.root, "o", "config.yaml"), 0o600); err != nil {
 			test.Fatal(err)
@@ -94,7 +94,7 @@ func TestBop_Run_Insert_FitsIndentationAndLineEnds(test *testing.T) {
 	if want := (outcome{stdout: "updated config.yaml\n"}); result != want {
 		test.Errorf("run = %+v, want %+v", result, want)
 	}
-	want := "services:\r\n  # bop:services-old\r\n  db:\r\n\r\n    image: db\r\n  # bop:services\r\n"
+	want := "services:\r\n  # stc:services-old\r\n  db:\r\n\r\n    image: db\r\n  # stc:services\r\n"
 	if got := fixture.read("o/config.yaml"); got != want {
 		test.Errorf("config.yaml = %q, want %q", got, want)
 	}
@@ -110,14 +110,14 @@ func TestBop_Run_Insert_FitsIndentationAndLineEnds(test *testing.T) {
 }
 
 // A template that gives only blank text, as with {{if}}, changes nothing and prints nothing.
-func TestBop_Run_Insert_BlankTextChangesNothing(test *testing.T) {
+func TestStc_Run_Insert_BlankTextChangesNothing(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{
 		"k/list.txt@items.tmpl": templateFile("{{if .name}}- {{.name}}{{end}}\n"),
 		"k/new.txt.tmpl":        templateFile("new"),
 	})
-	fixture.write("o/list.txt", "bop:items\n")
+	fixture.write("o/list.txt", "stc:items\n")
 
 	// Act
 	result := fixture.run("-templates", "t", "-out", "o", "KIND=k", "NAME=")
@@ -126,25 +126,25 @@ func TestBop_Run_Insert_BlankTextChangesNothing(test *testing.T) {
 	if want := (outcome{stdout: "created new.txt\n"}); result != want {
 		test.Errorf("run = %+v, want %+v", result, want)
 	}
-	if got := fixture.read("o/list.txt"); got != "bop:items\n" {
+	if got := fixture.read("o/list.txt"); got != "stc:items\n" {
 		test.Errorf("list.txt = %q, want it unchanged", got)
 	}
 }
 
 // A Go file in go/format form stays in it after the insert; a Go file that is not in that form
 // gets only the inserted lines, so formatting written by hand is not changed.
-func TestBop_Run_Insert_GoFormKeptAsFound(test *testing.T) {
+func TestStc_Run_Insert_GoFormKeptAsFound(test *testing.T) {
 	test.Parallel()
 	cases := []struct{ name, original, want string }{
 		{
 			name:     "formatted file is formatted",
-			original: "package p\n\nvar x = []int{\n\t// bop:items\n}\n",
-			want:     "package p\n\nvar x = []int{\n\t1,\n\t// bop:items\n}\n",
+			original: "package p\n\nvar x = []int{\n\t// stc:items\n}\n",
+			want:     "package p\n\nvar x = []int{\n\t1,\n\t// stc:items\n}\n",
 		},
 		{
 			name:     "file written by hand stays as written",
-			original: "package p\nvar  x = []int{\n  // bop:items\n}\n",
-			want:     "package p\nvar  x = []int{\n  1 ,\n  // bop:items\n}\n",
+			original: "package p\nvar  x = []int{\n  // stc:items\n}\n",
+			want:     "package p\nvar  x = []int{\n  1 ,\n  // stc:items\n}\n",
 		},
 	}
 	for _, testCase := range cases {
@@ -170,7 +170,7 @@ func TestBop_Run_Insert_GoFormKeptAsFound(test *testing.T) {
 
 // Only <file>@<anchor>.tmpl with an anchor of letters, digits, _ and -, a letter first, is an
 // insert template; any other name with @ is a template that creates a file.
-func TestBop_Run_AtWithoutAnchor_CreatesFile(test *testing.T) {
+func TestStc_Run_AtWithoutAnchor_CreatesFile(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{
@@ -189,7 +189,7 @@ func TestBop_Run_AtWithoutAnchor_CreatesFile(test *testing.T) {
 }
 
 // Each refusal of an insert, literally; with it no file is created and the target is unchanged.
-func TestBop_Run_InsertRefusal_ChangesNothing(test *testing.T) {
+func TestStc_Run_InsertRefusal_ChangesNothing(test *testing.T) {
 	test.Parallel()
 	cases := []struct {
 		name     string
@@ -202,53 +202,53 @@ func TestBop_Run_InsertRefusal_ChangesNothing(test *testing.T) {
 			name:     "target does not exist",
 			template: "list.txt@items.tmpl",
 			text:     "a",
-			want:     `bop: template "list.txt@items.tmpl" inserts into "list.txt", which does not exist: create the file first or fix the template path` + "\n",
+			want:     `stc: template "list.txt@items.tmpl" inserts into "list.txt", which does not exist: create the file first or fix the template path` + "\n",
 		},
 		{
 			name:     "target is a directory",
 			template: "d@items.tmpl",
 			text:     "a",
-			want:     `bop: template "d@items.tmpl" inserts into "d", which is not a regular file` + "\n",
+			want:     `stc: template "d@items.tmpl" inserts into "d", which is not a regular file` + "\n",
 		},
 		{
 			name:     "no marker",
 			template: "list.txt@items.tmpl",
 			text:     "a",
-			target:   "bop:item\nbop:items2\n",
-			want:     `bop: template "list.txt@items.tmpl" inserts at bop:items, but "list.txt" has no line with it: add a line with bop:items where the text goes` + "\n",
+			target:   "stc:item\nstc:items2\n",
+			want:     `stc: template "list.txt@items.tmpl" inserts at stc:items, but "list.txt" has no line with it: add a line with stc:items where the text goes` + "\n",
 		},
 		{
 			name:     "two markers",
 			template: "list.txt@items.tmpl",
 			text:     "a",
-			target:   "# bop:items\n// bop:items\n",
-			want:     `bop: template "list.txt@items.tmpl" inserts at bop:items, but "list.txt" has 2 lines with it: keep one` + "\n",
+			target:   "# stc:items\n// stc:items\n",
+			want:     `stc: template "list.txt@items.tmpl" inserts at stc:items, but "list.txt" has 2 lines with it: keep one` + "\n",
 		},
 		{
 			name:     "marker in text",
 			template: "list.txt@items.tmpl",
-			text:     "a // bop:items",
-			target:   "bop:items\n",
-			want:     `bop: template "list.txt@items.tmpl" gives text with its own marker bop:items: remove the marker from the template` + "\n",
+			text:     "a // stc:items",
+			target:   "stc:items\n",
+			want:     `stc: template "list.txt@items.tmpl" gives text with its own marker stc:items: remove the marker from the template` + "\n",
 		},
 		{
 			name:     "text already inserted",
 			template: "list.txt@items.tmpl",
 			text:     "- {{.name}}\n",
-			target:   "list:\n  - a\n  # bop:items\n",
-			want:     `bop: "list.txt" already has the text template "list.txt@items.tmpl" inserts: bop does not insert it twice` + "\n",
+			target:   "list:\n  - a\n  # stc:items\n",
+			want:     `stc: "list.txt" already has the text template "list.txt@items.tmpl" inserts: stc does not insert it twice` + "\n",
 		},
 		{
 			name:     "invalid Go",
 			template: "p.go@items.tmpl",
 			text:     ")",
-			want:     `bop: template "p.go@items.tmpl" gives invalid Go in "p.go": 3:1: expected declaration, found ')'` + "\n",
+			want:     `stc: template "p.go@items.tmpl" gives invalid Go in "p.go": 3:1: expected declaration, found ')'` + "\n",
 		},
 		{
 			name:     "target outside the output directory",
 			template: "{{.up}}list.txt@items.tmpl",
 			text:     "a",
-			want:     `bop: template "{{.up}}list.txt@items.tmpl" gives path "../list.txt" outside the output directory: a path must be relative, without .. and empty parts` + "\n",
+			want:     `stc: template "{{.up}}list.txt@items.tmpl" gives path "../list.txt" outside the output directory: a path must be relative, without .. and empty parts` + "\n",
 		},
 	}
 	for _, testCase := range cases {
@@ -268,7 +268,7 @@ func TestBop_Run_InsertRefusal_ChangesNothing(test *testing.T) {
 				}
 			}
 			if strings.HasPrefix(testCase.template, "p.go") {
-				fixture.write("o/p.go", "package p\n\n// bop:items\n")
+				fixture.write("o/p.go", "package p\n\n// stc:items\n")
 			}
 
 			// Act
@@ -290,7 +290,7 @@ func TestBop_Run_InsertRefusal_ChangesNothing(test *testing.T) {
 
 // Failed write of an update: the second file cannot be replaced, so the run restores the first,
 // removes the file it created and exits 2.
-func TestBop_Run_UpdateFails_UndoesRun(test *testing.T) {
+func TestStc_Run_UpdateFails_UndoesRun(test *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		test.Skip("needs a directory the test cannot write into")
 	}
@@ -301,8 +301,8 @@ func TestBop_Run_UpdateFails_UndoesRun(test *testing.T) {
 		"k/b/list.txt@items.tmpl": templateFile("b"),
 		"k/c/new.txt.tmpl":        templateFile("new"),
 	})
-	fixture.write("o/a/list.txt", "bop:items\n")
-	fixture.write("o/b/list.txt", "bop:items\n")
+	fixture.write("o/a/list.txt", "stc:items\n")
+	fixture.write("o/b/list.txt", "stc:items\n")
 	readOnly := filepath.Join(fixture.root, "o", "b")
 	if err := os.Chmod(readOnly, 0o555); err != nil {
 		test.Fatal(err)
@@ -313,7 +313,7 @@ func TestBop_Run_UpdateFails_UndoesRun(test *testing.T) {
 	result := fixture.run("-templates", "t", "-out", "o", "KIND=k")
 
 	// Assert
-	prefix, suffix := `bop: writing "b/list.txt" failed: `, "; the changes of this run are undone\n"
+	prefix, suffix := `stc: writing "b/list.txt" failed: `, "; the changes of this run are undone\n"
 	if !strings.HasPrefix(result.stderr, prefix) || !strings.HasSuffix(result.stderr, suffix) || strings.Count(result.stderr, "\n") != 1 {
 		test.Errorf("stderr = %q, want one line %q<OS error>%q", result.stderr, prefix, suffix)
 	}
@@ -321,7 +321,7 @@ func TestBop_Run_UpdateFails_UndoesRun(test *testing.T) {
 		test.Errorf("exit code %d, stdout %q; want 2 and nothing", result.code, result.stdout)
 	}
 	for _, listPath := range []string{"o/a/list.txt", "o/b/list.txt"} {
-		if got := fixture.read(listPath); got != "bop:items\n" {
+		if got := fixture.read(listPath); got != "stc:items\n" {
 			test.Errorf("%s = %q, want it restored", listPath, got)
 		}
 	}

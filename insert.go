@@ -16,15 +16,15 @@ import (
 )
 
 // An insert template is named <file>@<anchor>.tmpl. Its text goes into the existing <file> just
-// above the one line that has the marker bop:<anchor>, so the marker stays below everything
+// above the one line that has the marker stc:<anchor>, so the marker stays below everything
 // inserted at it and the next insert lands after the last one.
 const (
 	anchorSeparator = "@"
-	markerPrefix    = "bop:"
+	markerPrefix    = "stc:"
 )
 
 // anchorPattern is the grammar of an anchor. Its characters are also the ones that may not touch
-// a marker, so bop:route never matches inside bop:routes.
+// a marker, so stc:route never matches inside stc:routes.
 var anchorPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 
 // insertTemplate says whether templatePath is an insert template and gives the template path of

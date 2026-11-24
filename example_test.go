@@ -1,6 +1,6 @@
 package main_test
 
-// The example in examples/ works as examples/README.md shows: bop adds a command to the example
+// The example in examples/ works as examples/README.md shows: stc adds a command to the example
 // project, and the project builds and runs it.
 
 import (
@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestBop_Run_Example_AddsCommand(test *testing.T) {
+func TestStc_Run_Example_AddsCommand(test *testing.T) {
 	if testing.Short() {
 		test.Skip("builds and runs the example project")
 	}
