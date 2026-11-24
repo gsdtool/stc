@@ -1,6 +1,6 @@
 # stc
 
-stc, standard template construction, is a scaffolding tool for any project. From a directory of
+stc, the Standard Template Construct, is a scaffolding tool for any project. From a directory of
 templates and a few `KEY=VALUE` values it creates new files, inserts text into existing files at
 marker lines, and prints what is left to do by hand.
 
@@ -154,6 +154,12 @@ Values are never printed in error lines.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## Name
+
+stc is named after the Standard Template Constructs of the Warhammer 40,000 setting: ancient
+blueprints from which anything can be built. stc is not affiliated with or endorsed by Games
+Workshop; Warhammer 40,000 is a trademark of Games Workshop Limited.
 
 ## License
 

@@ -1,4 +1,4 @@
-// Command stc (standard template construction) is a scaffolding tool: from the templates of one
+// Command stc (Standard Template Construct) is a scaffolding tool: from the templates of one
 // kind and KEY=VALUE values it creates new files, inserts text into existing files at marker lines,
 // and prints what is left to do by hand. It never overwrites a file, so a file written by hand is
 // never spoiled. It knows nothing about the project that calls it: every path, name and kind comes
