@@ -18,29 +18,6 @@ files it must register in, and builds on other recipes, so each part of the stan
 source. The promise stays: everything is planned and checked first, a refusal changes nothing, a
 failed write is undone.
 
-## Agents write recipes, people read them
-
-Most recipes will be written by coding agents and most `stc new` runs will be made by them; people
-review the result. So stc is built for a fast, exact loop — discover, write, check, fix — more
-than for hand-writing comfort:
-
-- **Discoverable.** `stc list -json` and `stc show <kind> -json` give the kinds and their
-  parameters as data: an agent asked to "add a payment domain" finds the `domain` kind and its
-  parameters instead of writing the files freely. A project's `AGENTS.md` or `CLAUDE.md` needs one
-  line: "to add a module, domain or endpoint, use `stc list`".
-- **Checkable without a run.** `stc check` validates every kind — `kind.yaml` fields, templates
-  that do not parse, includes of unknown kinds, cycles, `with` that misses a required parameter —
-  and runs each kind's `examples` as a dry run in a scratch copy of the project. An agent that
-  writes a recipe proves it works before anyone uses it.
-- **Exact errors.** Every refusal names the file, the line where it has one, and the fix, as today.
-  An agent fixes from the message without guessing.
-- **A schema.** `stc schema` prints the JSON Schema of `kind.yaml` and `config.yaml`, for editors
-  and for agents to validate against.
-- **Strict.** Unknown fields, undeclared parameters and ambiguous names are refusals, never
-  warnings: an agent's mistake fails loudly instead of producing a plausible wrong file.
-- **Readable.** YAML, one recipe per directory, templates as plain files: what a reviewer reads is
-  what runs.
-
 ## Project
 
 ```text
