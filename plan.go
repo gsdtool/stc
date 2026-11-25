@@ -43,9 +43,10 @@ type plannedUpdate struct {
 
 // writePlan is everything a run writes and prints, built before the first write to disk.
 type writePlan struct {
-	files   []plannedFile   // in path order
-	updates []plannedUpdate // in path order, each with a changed content
-	top     *node           // the tree, with what each node creates and updates and its next
+	files    []plannedFile    // in path order
+	updates  []plannedUpdate  // in path order, each with a changed content
+	commands []plannedCommand // after commands in plan order, each once
+	top      *node            // the tree, with what each node creates and updates and its next
 }
 
 // planner builds the plan of a node tree. Each template sees what the templates before it planned:
@@ -74,6 +75,7 @@ func (current *planner) plan(top *node) (writePlan, []string) {
 		plan.files = append(plan.files, *current.files[filePath])
 	}
 	plan.updates = finishUpdates(current.updates)
+	plan.commands = commandsOf(top)
 	return plan, current.refusals
 }
 
@@ -106,6 +108,7 @@ func (current *planner) planNode(planned *node) {
 			current.refusals = append(current.refusals, planned.refusal("%s", refusal))
 		}
 	}
+	current.planAfter(planned)
 	for _, child := range planned.children {
 		current.planNode(child)
 	}

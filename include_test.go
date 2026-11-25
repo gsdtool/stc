@@ -158,6 +158,7 @@ func TestStc_Include_DryRun_PrintsTreeWritesNothing(test *testing.T) {
       "internal/billing/module.go"
     ],
     "update": [],
+    "after": [],
     "next": "Register Billing.",
     "include": [
       {
@@ -169,6 +170,7 @@ func TestStc_Include_DryRun_PrintsTreeWritesNothing(test *testing.T) {
         "update": [
           "internal/billing/module.go"
         ],
+        "after": [],
         "next": "Fill Invoice.",
         "include": []
       }
@@ -213,6 +215,7 @@ func TestStc_New_JSON_GivesResultOrRefusals(test *testing.T) {
       "text": "Register Audit."
     }
   ],
+  "ran": [],
   "updated": []
 }
 `

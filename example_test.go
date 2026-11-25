@@ -29,7 +29,7 @@ func TestStc_Example_AddsCommands(test *testing.T) {
 	if want := (outcome{stdout: "checked 2 kinds and 3 examples\n"}); checked != want {
 		test.Errorf("check = %+v, want %+v", checked, want)
 	}
-	want := outcome{stdout: "updated commands.go\ncreated say_goodbye.go\n\ncommand:\n" +
+	want := outcome{stdout: "updated commands.go\ncreated say_goodbye.go\n\nrun go vet .\n\ncommand:\n" +
 		"  Write the body of sayGoodbye in say_goodbye.go, then try it: go run . say_goodbye\n"}
 	if one != want {
 		test.Errorf("new command = %+v, want %+v", one, want)
@@ -38,8 +38,8 @@ func TestStc_Example_AddsCommands(test *testing.T) {
 		!strings.Contains(again.stderr, `"commands.go" already has the text`) {
 		test.Errorf("second run = %+v, want both refusals and exit code 1", again)
 	}
-	if !strings.HasPrefix(many.stdout, "updated commands.go\ncreated shrug.go\ncreated wave.go\n") || many.code != 0 {
-		test.Errorf("new commands = %+v, want commands.go updated and both files created", many)
+	if !strings.HasPrefix(many.stdout, "updated commands.go\ncreated shrug.go\ncreated wave.go\n\nrun go vet .\n\n") || many.code != 0 {
+		test.Errorf("new commands = %+v, want commands.go updated, both files created and go vet run once", many)
 	}
 	for command, output := range map[string]string{"say_goodbye": "say goodbye\n", "wave": "wave\n", "shrug": "shrug\n"} {
 		run := exec.CommandContext(test.Context(), "go", "run", ".", command)

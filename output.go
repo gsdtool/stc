@@ -56,9 +56,11 @@ func nextTexts(top *node) []nextText {
 	return texts
 }
 
-// printResult prints a line per created or updated file in path order, then each next text under
-// its kind after an empty line.
-func (report reporter) printResult(plan writePlan) {
+// finish reports a written plan: a line per created or updated file in path order; then it runs
+// the after commands, a line for each before it runs, their output on stderr, unless noRun skips
+// them; then each next text under its kind. It gives the exit code: 3 when a command fails, and
+// the commands after it do not run.
+func (report reporter) finish(root string, plan writePlan, noRun bool) int {
 	created := make([]string, 0, len(plan.files))
 	for _, file := range plan.files {
 		created = append(created, file.path)
@@ -68,11 +70,76 @@ func (report reporter) printResult(plan writePlan) {
 		updated = append(updated, update.path)
 	}
 	texts := nextTexts(plan.top)
-	if report.json {
-		writeJSON(report.stdout, map[string]any{"created": created, "updated": updated, "next": orEmpty(texts)})
-		return
+	if !report.json {
+		report.printFiles(created, updated)
 	}
 
+	ran, skipped := []string{}, []string{}
+	failure := ""
+	for index, command := range plan.commands {
+		if noRun {
+			skipped = append(skipped, command.String())
+			continue
+		}
+		if !report.json {
+			if index == 0 {
+				printLines(report.stdout, []string{""})
+			}
+			printLines(report.stdout, []string{fmt.Sprintf(msgRun, command)})
+		}
+		if err := runCommand(root, command, report.stderr); err != nil {
+			failure = failedCommand(command, err, plan.commands[index+1:])
+			break
+		}
+		ran = append(ran, command.String())
+	}
+	if noRun && !report.json && len(skipped) > 0 {
+		lines := []string{""}
+		for _, command := range skipped {
+			lines = append(lines, fmt.Sprintf(msgSkip, command))
+		}
+		printLines(report.stdout, lines)
+	}
+
+	if report.json {
+		result := map[string]any{"created": created, "updated": updated, "ran": ran, "next": orEmpty(texts)}
+		if noRun {
+			result["skipped"] = skipped
+		}
+		if failure != "" {
+			result["error"] = failure
+		}
+		writeJSON(report.stdout, result)
+	} else {
+		lines := make([]string, 0, 2*len(texts))
+		for _, text := range texts {
+			lines = append(lines, "", text.Kind+":", indent(text.Text, "  "))
+		}
+		printLines(report.stdout, lines)
+		if failure != "" {
+			printLines(report.stderr, []string{failure})
+		}
+	}
+	if failure != "" {
+		return exitAfterFailure
+	}
+	return exitSuccess
+}
+
+// failedCommand gives the line of an after command that failed, with the commands not run.
+func failedCommand(command plannedCommand, err error, notRun []plannedCommand) string {
+	if len(notRun) == 0 {
+		return fmt.Sprintf(msgAfterFailed, command, err.Error())
+	}
+	names := make([]string, 0, len(notRun))
+	for _, other := range notRun {
+		names = append(names, other.String())
+	}
+	return fmt.Sprintf(msgAfterFailedNotRun, command, err.Error(), strings.Join(names, ", "))
+}
+
+// printFiles prints a line per created or updated file in path order.
+func (report reporter) printFiles(created, updated []string) {
 	type resultLine struct{ path, text string }
 	result := make([]resultLine, 0, len(created)+len(updated))
 	for _, filePath := range created {
@@ -83,12 +150,9 @@ func (report reporter) printResult(plan writePlan) {
 	}
 	slices.SortFunc(result, func(first, second resultLine) int { return strings.Compare(first.path, second.path) })
 
-	lines := make([]string, 0, len(result)+2*len(texts))
+	lines := make([]string, 0, len(result))
 	for _, line := range result {
 		lines = append(lines, line.text)
-	}
-	for _, text := range texts {
-		lines = append(lines, "", text.Kind+":", indent(text.Text, "  "))
 	}
 	printLines(report.stdout, lines)
 }
@@ -99,6 +163,7 @@ type planJSON struct {
 	At      string     `json:"at"`
 	Create  []string   `json:"create"`
 	Update  []string   `json:"update"`
+	After   []string   `json:"after"`
 	Next    string     `json:"next,omitempty"`
 	Include []planJSON `json:"include"`
 }
@@ -119,6 +184,9 @@ func (report reporter) printPlan(plan writePlan) {
 		for _, filePath := range current.updates {
 			lines = append(lines, prefix+"  update "+filePath)
 		}
+		for _, command := range current.after {
+			lines = append(lines, prefix+"  "+fmt.Sprintf(msgRun, command))
+		}
 		for _, child := range current.children {
 			walk(child, prefix+"  ")
 		}
@@ -134,7 +202,11 @@ func nodeJSON(current *node) planJSON {
 		At:     current.base,
 		Create: orEmpty(current.creates),
 		Update: orEmpty(current.updates),
+		After:  []string{},
 		Next:   strings.TrimRight(current.next, "\n"),
+	}
+	for _, command := range current.after {
+		result.After = append(result.After, command.String())
 	}
 	result.Include = []planJSON{}
 	for _, child := range current.children {

@@ -23,7 +23,8 @@ type node struct {
 
 	creates []string // planned by this node, in the order planned
 	updates []string
-	next    string // executed next of kind.yaml
+	after   []plannedCommand // executed after of kind.yaml
+	next    string           // executed next of kind.yaml
 }
 
 // refusal gives a refusal line of the node: it names where in the tree it happened.

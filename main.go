@@ -38,9 +38,10 @@ Applies the kinds of the project in .stc/kinds/: creates files and inserts text 
 files at stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
 
 commands:
-  new <kind> [-at <dir>] [-values <file>] [-dry-run] [-json] [key=value ...]
+  new <kind> [-at <dir>] [-values <file>] [-dry-run] [-no-run] [-json] [key=value ...]
                     apply a kind at the project root, or at <dir>; -values reads
-                    parameters from a JSON or YAML file, or from stdin for -
+                    parameters from a JSON or YAML file, or from stdin for -;
+                    -no-run skips the after commands of the kinds
   list [-json]      list the kinds
   show <kind> [-json]
                     show the parameters, includes and examples of a kind
@@ -88,6 +89,8 @@ commands:
 	msgIncludeWithoutKind  = "stc: %s: include has no kind: add kind: <kind>"
 	msgEachNotList         = "stc: %s: each %q is neither a list parameter nor a data of the kind: declare it with type: list"
 	msgFieldParse          = "stc: %s: %s does not parse: %s"
+	msgAfterRunEmpty       = "stc: %s: after %d has no run: add run: [<command>, <argument>...]"
+	msgAfterTimeoutInvalid = "stc: %s: after %d: timeout %q is not a positive duration such as 5m"
 	msgPartialParse        = "stc: %s does not parse: %s"
 	msgDataNameInvalid     = "stc: %s: data %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
 	msgDataNameTaken       = "stc: %s: data %q has the name of a parameter or of %s"
@@ -111,6 +114,7 @@ commands:
 	msgInInclude            = "include %d: %s"
 	msgCycle                = "kind %q includes itself: %s"
 	msgEachNotListValue     = "include %d: each %q is not a list"
+	msgAfterDirInvalid      = "after %d: dir gives a path outside the place the kind is applied: a path must be relative, without .. and empty parts"
 	msgDataRunFailed        = "data %q: %s failed: %s"
 	msgDataTimeout          = "data %q: %s did not finish in %s"
 	msgDataEmpty            = "data %q: %s gives no output: it must print JSON or YAML"
@@ -145,6 +149,12 @@ commands:
 	msgCreated              = "created %s"
 	msgUpdated              = "updated %s"
 	msgVersion              = "stc %s"
+	msgRun                  = "run %s"
+	msgSkip                 = "skip %s"
+	msgCommandIn            = "%s in %s"
+	msgAfterTimeout         = "did not finish in %s"
+	msgAfterFailed          = "stc: %s failed: %s; the files of this run are kept"
+	msgAfterFailedNotRun    = "stc: %s failed: %s; not run: %s; the files of this run are kept"
 
 	// check.
 	msgExampleRefusal   = "stc: %s example %d: %s"
@@ -158,6 +168,7 @@ const (
 	exitSuccess      = 0
 	exitRefusal      = 1
 	exitWriteFailure = 2
+	exitAfterFailure = 3
 )
 
 // version is set at build time with -ldflags "-X main.version=v1.2.3"; without it the module
@@ -250,6 +261,7 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	at := flags.String("at", "", "directory the kind is applied at")
 	valuesFile := flags.String("values", "", "JSON or YAML file of parameters, - for stdin")
 	dryRun := flags.Bool("dry-run", false, "plan and print the plan, write nothing")
+	noRun := flags.Bool("no-run", false, "skip the after commands")
 	asJSON := flags.Bool("json", false, "print the result as JSON")
 	positional, err := parseFlags(flags, args, stdout, stderr)
 	if err != nil {
@@ -288,8 +300,7 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 		report.failWrite(failure.String())
 		return exitWriteFailure
 	}
-	report.printResult(plan)
-	return exitSuccess
+	return report.finish(current.root, plan, *noRun)
 }
 
 // readNewCommand reads the kind, -at, -values and key=value values of new.

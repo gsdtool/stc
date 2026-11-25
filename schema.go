@@ -81,6 +81,25 @@ const kindSchema = `{
         }
       }
     },
+    "after": {
+      "type": "array",
+      "description": "Commands run after a successful write, in plan order, each once in the tree; skipped with -no-run.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["run"],
+        "properties": {
+          "run": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" },
+            "description": "Templates: the command and its arguments; a command with a / is from the project root."
+          },
+          "dir": { "type": "string", "description": "Template: the directory it runs in, relative to where the kind is applied." },
+          "timeout": { "type": "string", "description": "How long the command may run, such as 5m; 10m by default." }
+        }
+      }
+    },
     "next": { "type": "string", "description": "Template: printed after a successful run." },
     "examples": {
       "type": "array",

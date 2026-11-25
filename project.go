@@ -184,6 +184,7 @@ type manifest struct {
 	Params      map[string]paramSpec `yaml:"params"`
 	Data        map[string]dataSpec  `yaml:"data"`
 	Include     []includeSpec        `yaml:"include"`
+	After       []afterSpec          `yaml:"after"`
 	Next        string               `yaml:"next"`
 	Examples    []map[string]string  `yaml:"examples"`
 }
@@ -359,6 +360,7 @@ func (loaded *kind) validate() []string {
 	}
 
 	refusals = append(refusals, loaded.validateData()...)
+	refusals = append(refusals, loaded.validateAfter()...)
 
 	for index, include := range loaded.manifest.Include {
 		position := loaded.at("include", index)

@@ -8,6 +8,9 @@ params:
     help: what the command prints; its words by default
     default: ""
 
+after:
+  - run: [go, vet, .]
+
 next: |
   Write the body of {{camel .name}} in {{snake .name}}.go, then try it: go run . {{snake .name}}
 

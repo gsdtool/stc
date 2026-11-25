@@ -6,6 +6,8 @@
   `commands.go@commands.tmpl` registers it in `commands.go`, above the `// stc:commands` line;
 - `commands` adds several at once: it includes `command` for each name of its list.
 
+After writing, `command` runs `go vet .`: once, even when `commands` adds several.
+
 Try it on a copy:
 
 ```sh
@@ -21,6 +23,8 @@ go run . wave
 ```text
 updated commands.go
 created say_goodbye.go
+
+run go vet .
 
 command:
   Write the body of sayGoodbye in say_goodbye.go, then try it: go run . say_goodbye

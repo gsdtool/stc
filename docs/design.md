@@ -1,6 +1,6 @@
 # stc design: recipes
 
-Status: **phases 1 and 2 implemented**; README.md is their reference. This document keeps the reasoning
+Status: **phases 1 to 3 implemented**; README.md is their reference. This document keeps the reasoning
 and the later phases, specified only far enough to show that phase 1 does not block them.
 
 ## Goal
@@ -220,10 +220,11 @@ Exit codes stay: 0 success, 1 refusal, 2 failed write. 3 is reserved for phase 3
   (`{{range .schema.fields}}`); `each` can go over a data list. `-values <file|->` gives the
   parameters themselves from JSON or YAML. `.stc/partials/**/*.tmpl`, usable in every template as
   `{{template "go/header" .}}`.
-- **Phase 3, after steps.** `after:` in `kind.yaml`: commands run once each, in plan order, after a
-  successful write (`go mod tidy`, `npm install`), printed before they run, skipped with
-  `-no-run`. A failed command keeps the files and exits 3, naming the command that failed and the
-  ones not run.
+- **Phase 3, after steps** (implemented). `after:` in `kind.yaml`: commands run once each — the same
+  command in the same directory — in plan order, after a successful write (`go mod tidy`,
+  `npm install`), printed before they run, their output on stderr, skipped with `-no-run`. `dir`
+  is relative to where the kind is applied. A failed command keeps the files and exits 3, naming
+  the command that failed and the ones not run.
 - **Phase 4, shared kinds.** `kind: github.com/acme/stc-kinds//domain@v1.2`, pinned in a lock
   file, so one standard serves many projects.
 

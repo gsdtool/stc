@@ -43,9 +43,11 @@ stops the run before the next:
    can target a file created earlier in the same run. Nothing touches disk.
 6. `writeFiles` (write.go) — creates directories and files (`O_EXCL`), then replaces updated files via
    temp file + rename after checking they still hold the planned original; undoes all on failure.
+7. `reporter.finish` (output.go) — prints the files, runs the `after` commands (after.go; planned per
+   node by `planAfter`, deduplicated in plan order by `commandsOf`), prints the `next` texts.
 
 Exit codes: `0` success, `1` refusal (disk unchanged — this invariant is why every check lives before
-the write), `2` failed write (undone). check.go runs static checks plus each kind's examples through
+the write), `2` failed write (undone), `3` failed `after` command (files kept). check.go runs static checks plus each kind's examples through
 resolve and plan; output.go prints text and `-json`; data.go also reads `-values`; partials of
 `.stc/partials/` are read by `openProject` and passed to every `parseTemplate`; schema.go holds the JSON Schemas; names.go the
 template functions.

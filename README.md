@@ -69,7 +69,7 @@ values:
 ## Commands
 
 ```text
-stc new <kind> [-at <dir>] [-values <file>] [-dry-run] [-json] [key=value ...]
+stc new <kind> [-at <dir>] [-values <file>] [-dry-run] [-no-run] [-json] [key=value ...]
 stc list [-json]
 stc show <kind> [-json]
 stc check
@@ -84,7 +84,8 @@ stc version | stc help
   numbers and booleans as text, lists as lists. A key given both there and on the command line is
   a refusal.
 - `-dry-run` plans everything and prints the plan as a tree of kinds with the files each creates
-  and updates; nothing is written.
+  and updates and the commands it runs after; nothing is written.
+- `-no-run` writes the files and skips the `after` commands, listing them.
 - `-json` prints the result, the plan or the refusals as one JSON document on stdout.
 - `list` lists the kinds; `show` prints a kind's parameters, includes and examples.
 - `check` checks every kind — `kind.yaml`, templates that parse, includes of kinds that exist, no
@@ -186,6 +187,29 @@ The included kind checks its parameters as on the command line: its `params` are
 whoever calls it. A kind that includes itself, directly or through others, is a refusal. An
 included kind can be applied alone too: `stc new domain -at internal/billing name=refund`.
 
+### after
+
+Commands run after the files are written — `go mod tidy`, `npm install`, a code generator:
+
+```yaml
+after:
+  - run: [go, mod, tidy]
+  - run: [npm, install]
+    dir: web
+    timeout: 5m
+```
+
+| Field | Meaning |
+|---|---|
+| `run` | templates: the command and its arguments; a command with a `/` is from the project root, any other from `PATH` |
+| `dir` | template: the directory it runs in, relative to where the kind is applied, which is the default |
+| `timeout` | how long it may run, `10m` by default |
+
+The commands of the whole tree run in plan order, each once: the same command in the same
+directory, from every domain of a module, runs one time. stc prints `run <command>` before each;
+the command's output goes to stderr, with `STC_PROJECT` and `STC_AT` in its environment. When a
+command fails, the files stay, the commands after it do not run, and stc exits 3 naming both.
+
 ### next and examples
 
 `next` is a template printed after a successful run, under the place of its kind in the tree.
@@ -259,8 +283,9 @@ the first word starts with a letter; any other value is a refusal.
 
 ## Output and exit codes
 
-- `0`, success: a `created <path>` or `updated <path>` line per file in path order, then each
-  `next` text under the place of its kind in the tree (`module > domain (1 of 2):`).
+- `0`, success: a `created <path>` or `updated <path>` line per file in path order, a `run
+  <command>` line per `after` command, then each `next` text under the place of its kind in the
+  tree (`module > domain (1 of 2):`).
 - `1`, refusal: nothing on disk has changed. stderr has a line per reason, naming the place in the
   tree it happened. Checks go in stages — the command line, the kind, the parameters and includes
   of the whole tree, then the templates — and all refusals of one stage are printed at once; a
@@ -268,6 +293,8 @@ the first word starts with a letter; any other value is a refusal.
 - `2`, failed write: the files and directories created by this run are removed and the files it
   updated are restored. If some cannot be, stderr lists them. A file changed by someone else while
   stc runs is not overwritten: that is a failed write too.
+- `3`, failed `after` command: the files are written and kept; stderr names the command that
+  failed and the ones not run.
 
 Values given to a kind are not printed in refusals, apart from an output path they give.
 
