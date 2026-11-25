@@ -27,10 +27,16 @@ project's `.stc/` directory and the command line.
 
 ## Install
 
-stc needs Go 1.26 or newer. Clone the repository, then, from its directory:
+stc needs Go 1.26 or newer:
 
 ```sh
-go install .                # into $(go env GOBIN) or $(go env GOPATH)/bin
+go install github.com/gsdtool/stc@latest    # into $(go env GOBIN) or $(go env GOPATH)/bin
+```
+
+or from a clone of the repository:
+
+```sh
+go install .                # the same, from the working tree
 go build -o <dir>/stc .     # or a binary where you want it
 ```
 

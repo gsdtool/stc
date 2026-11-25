@@ -1,4 +1,4 @@
-module stc
+module github.com/gsdtool/stc
 
 go 1.26.0
 
