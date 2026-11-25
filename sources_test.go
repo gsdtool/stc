@@ -181,3 +181,62 @@ func TestStc_Sources_FetchFailsKeepsLock(test *testing.T) {
 		test.Errorf("sources.lock = %q, want none", got)
 	}
 }
+
+// A git or ref that git would take as an option, a commit in the lock that is not a hash, and a
+// URL of a protocol that runs commands are refused before git runs anything.
+func TestStc_Sources_RefuseOptionsAndCommands(test *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		test.Skip("needs git")
+	}
+	cases := []struct {
+		name, config, lock, want string
+	}{
+		{
+			name:   "git that is an option",
+			config: "sources:\n  acme:\n    git: --upload-pack=touch /tmp/stc-pwned\n    ref: v1\n",
+			want:   `stc: .stc/config.yaml: source "acme" has a git or ref that starts with - or has a control character`,
+		},
+		{
+			name:   "ref that is an option",
+			config: "sources:\n  acme:\n    git: https://example.com/a\n    ref: --upload-pack=x\n",
+			want:   `stc: .stc/config.yaml: source "acme" has a git or ref that starts with - or has a control character`,
+		},
+		{
+			name:   "commit in the lock that is an option",
+			config: "sources:\n  acme:\n    git: https://example.com/a\n    ref: v1\n",
+			lock:   "sources:\n  acme:\n    git: https://example.com/a\n    ref: v1\n    commit: --upload-pack=x\n",
+			want:   `stc: .stc/sources.lock: source "acme" has a commit that is not a full commit hash: run stc fetch -update`,
+		},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			// Arrange
+			files := kindK(nameParam, map[string]string{"a.txt.tmpl": "a"})
+			files[".stc/config.yaml"] = templateFile(testCase.config)
+			if testCase.lock != "" {
+				files[".stc/sources.lock"] = templateFile(testCase.lock)
+			}
+			fixture := newFixture(test, files)
+			test.Setenv("STC_CACHE", test.TempDir())
+
+			// Act
+			result := fixture.run("fetch")
+
+			// Assert
+			if want := (outcome{stderr: testCase.want + "\n", code: 1}); result != want {
+				test.Errorf("fetch = %+v, want %+v", result, want)
+			}
+		})
+	}
+
+	// ext:: runs a command; git may not use it for a source.
+	marker := filepath.Join(test.TempDir(), "ran")
+	files := kindK(nameParam, map[string]string{"a.txt.tmpl": "a"})
+	files[".stc/config.yaml"] = templateFile("sources:\n  acme:\n    git: \"ext::sh -c touch% " + marker + "\"\n    ref: v1\n")
+	fixture := newFixture(test, files)
+	test.Setenv("STC_CACHE", test.TempDir())
+	result := fixture.run("fetch")
+	if _, err := os.Stat(marker); err == nil || result.code != 1 {
+		test.Errorf("fetch of ext:: = %+v, marker exists: %v; want a refusal and no command run", result, err == nil)
+	}
+}

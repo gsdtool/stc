@@ -82,6 +82,8 @@ commands:
 	msgKindWithoutManifest = "stc: kind %q has no kind.yaml: add %s"
 	msgSourceNameInvalid   = "stc: %s: source %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
 	msgSourceIncomplete    = "stc: %s: source %q needs git and ref"
+	msgSourceDash          = "stc: %s: source %q has a git or ref that starts with - or has a control character"
+	msgLockCommitInvalid   = "stc: %s: source %q has a commit that is not a full commit hash: run stc fetch -update"
 	msgSourceNotFetched    = "stc: source %q is not fetched: run stc fetch"
 	msgSourceChanged       = "stc: source %q changed in config.yaml since stc fetch: run stc fetch"
 	msgParamNameInvalid    = "stc: %s: parameter %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"

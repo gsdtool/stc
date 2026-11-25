@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -32,6 +33,13 @@ const (
 	sourceKindSep  = "/"
 	lockFileHeader = "# Written by stc fetch: the commit of each source. Commit this file.\n"
 )
+
+// commitPattern is a full commit hash, SHA-1 or SHA-256: what a lock may hold, so a lock edited by
+// hand cannot pass git an option.
+var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// gitProtocols are the protocols git may use for a source: not ext::, which runs a command.
+const gitProtocols = "https:ssh:git:file"
 
 // sourceSpec is one source of config.yaml.
 type sourceSpec struct {
@@ -99,6 +107,8 @@ func (current *project) readSources(specs map[string]sourceSpec) []string {
 			refusals = append(refusals, fmt.Sprintf(msgSourceNameInvalid, projectDirectory+"/"+configFile, name))
 		case spec.Git == "" || spec.Ref == "":
 			refusals = append(refusals, fmt.Sprintf(msgSourceIncomplete, projectDirectory+"/"+configFile, name))
+		case strings.HasPrefix(spec.Git, "-") || strings.HasPrefix(spec.Ref, "-") || hasControl(spec.Git+spec.Ref):
+			refusals = append(refusals, fmt.Sprintf(msgSourceDash, projectDirectory+"/"+configFile, name))
 		}
 	}
 	if len(refusals) > 0 {
@@ -148,6 +158,11 @@ func (current *project) readLock() (lockDocument, string) {
 	}
 	if lock.Sources == nil {
 		lock.Sources = map[string]lockedSource{}
+	}
+	for _, name := range slices.Sorted(maps.Keys(lock.Sources)) {
+		if !commitPattern.MatchString(lock.Sources[name].Commit) {
+			return lock, fmt.Sprintf(msgLockCommitInvalid, lockDisplay(), name)
+		}
 	}
 	return lock, ""
 }
@@ -360,7 +375,7 @@ func fetchToTemporary(cache, git, revision string) (string, string) {
 	}
 	for _, args := range [][]string{
 		{"init", "--quiet"},
-		{"fetch", "--quiet", "--depth", "1", git, revision},
+		{"fetch", "--quiet", "--depth", "1", "--", git, revision},
 		{"checkout", "--quiet", "FETCH_HEAD"},
 	} {
 		if _, problem := runGit(temporary, args...); problem != "" {
@@ -408,7 +423,7 @@ func runGit(directory string, args ...string) (string, string) {
 	defer cancel()
 	command := exec.CommandContext(ctx, "git", args...)
 	command.Dir = directory
-	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+gitProtocols)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	if err := command.Run(); err != nil {
