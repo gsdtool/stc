@@ -1,0 +1,4 @@
+- name: payment_id
+  type: string
+- name: reason
+  type: string

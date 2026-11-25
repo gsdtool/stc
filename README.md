@@ -70,7 +70,9 @@ values:
   module_path: github.com/acme/shop
 ```
 
-[`examples/project`](examples/project) is a small project with two kinds, ready to try.
+[`examples/`](examples/) has two projects ready to try: `greeter`, the basics in two kinds, and
+`shop`, an HTTP service whose modules, entities and routes come from kinds that use includes,
+data from schema files, partials and after commands.
 
 ## Commands
 

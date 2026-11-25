@@ -1,0 +1,10 @@
+description: The HTTP API of a module, mounted in main.go; entities add their routes to it.
+
+params:
+  name:
+    help: module name
+    type: words
+
+examples:
+  - name: billing
+    at: internal/billing

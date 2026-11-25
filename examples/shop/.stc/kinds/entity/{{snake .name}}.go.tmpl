@@ -1,0 +1,8 @@
+{{template "go/copyright" .}}package {{snake .module}}
+
+// {{Camel .name}} is the {{words .name}} entity of the {{words .module}} module.
+type {{Camel .name}} struct {
+{{- range .fields}}
+	{{Camel .name}} {{.type}} `json:"{{snake .name}}"`
+{{- end}}
+}

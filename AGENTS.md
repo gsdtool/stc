@@ -22,7 +22,8 @@ main.go            thin: os.Exit(app.Run(...)); keeps `go install github.com/gsd
 internal/app/      the whole tool, one package (its parts depend on each other)
 internal/names/    name forms for templates: Words, Snake, UpperCamel, LowerCamel, Base, Split
 tests/             end-to-end tests that build and run the binary; tests/testdata/datahelper
-examples/project/  a separate Go module with .stc/ kinds, exercised by tests/example_test.go
+examples/          greeter (basics) and shop (every feature): separate Go modules with .stc/ kinds,
+                   exercised by tests/example_test.go
 docs/design.md     design reasoning and phases
 ```
 
@@ -30,7 +31,7 @@ docs/design.md     design reasoning and phases
 
 ```sh
 make check    # go vet, gofmt check, go test -race -count=1 -shuffle=on, go mod tidy -diff
-make test     # go test -short: skips the example test, which builds and runs examples/project
+make test     # go test -short: skips the example tests, which build and run examples/*
 make build    # bin/stc
 go test -run TestStc_Insert_InsertsAboveMarker ./tests   # one test
 ```
@@ -78,5 +79,6 @@ partials (`kind.partials`) through `parseTemplate`/`execute`. schema.go holds th
   `snapshot`/`assertUnchanged` for refusals. Test names follow `TestStc_<Command>_<Situation>_<Outcome>`;
   refusal lines are asserted literally. `tests/testdata/datahelper` is a data command built by
   `TestMain` (`helperBinary`), so data and after tests need no shell; source tests need git.
-- `examples/project` is a separate Go module (own `go.mod`), so `./...` excludes it.
+- `examples/greeter` and `examples/shop` are separate Go modules (own `go.mod`), so `./...` excludes
+  them. A change to kind behavior should keep both working; their tests assert the exact output.
 - `.gitattributes` forces LF: tests compare bytes.

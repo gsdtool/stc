@@ -1,0 +1,4 @@
+- name: invoice_number
+  type: string
+- name: amount_cents
+  type: int64

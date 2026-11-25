@@ -1,0 +1,12 @@
+{{template "go/copyright" .}}package {{snake .module}}
+
+import (
+	"net/http"
+
+	"{{.project.module_path}}/internal/web"
+)
+
+// list{{Camel .name}}s writes the {{words .name}}s of the module as JSON.
+func list{{Camel .name}}s(writer http.ResponseWriter, _ *http.Request) {
+	web.JSON(writer, []{{Camel .name}}{})
+}

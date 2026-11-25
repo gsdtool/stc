@@ -1,0 +1,28 @@
+description: |
+  An entity of a module: a struct with the fields of schemas/<name>.yaml and, when http is
+  true, a handler that lists it, registered in the module's http.go.
+
+params:
+  name:
+    help: entity name, e.g. invoice; its fields are in schemas/<name>.yaml
+    type: words
+  module:
+    help: the module the entity belongs to
+    type: words
+  http:
+    help: add a handler and its route to the module's http.go
+    type: bool
+    default: "false"
+
+data:
+  fields:
+    file: schemas/{{snake .name}}.yaml
+
+next: |
+  {{Camel .name}} has {{len .fields}} fields from schemas/{{snake .name}}.yaml.
+  {{- if .http}} Fill in list{{Camel .name}}s in {{snake .name}}_http.go.{{end}}
+
+examples:
+  - name: refund
+    module: billing
+    at: internal/billing

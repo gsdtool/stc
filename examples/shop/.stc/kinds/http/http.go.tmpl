@@ -1,0 +1,8 @@
+{{template "go/copyright" .}}package {{snake .name}}
+
+import "{{.project.module_path}}/internal/web"
+
+// Mount registers the routes of the {{words .name}} module.
+func Mount(router *web.Router) {
+	// stc:routes
+}
