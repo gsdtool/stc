@@ -1,0 +1,93 @@
+package main
+
+// kindSchema is the JSON Schema of kind.yaml, printed by stc schema kind. It describes what
+// loadKind accepts; the checks that need more than a schema, such as a default that is not one of
+// the choices, are refusals of stc.
+const kindSchema = `{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "stc kind.yaml",
+  "description": "A kind of stc: the parameters, includes, next text and examples of the templates in its directory.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "type": "string",
+      "description": "What the kind adds to a project; the first line is shown by stc list."
+    },
+    "params": {
+      "type": "object",
+      "description": "The parameters of the kind, given as name=value on the command line or in with of an include.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$", "not": { "enum": ["project", "item", "index"] } },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "help": { "type": "string", "description": "One line shown by stc show." },
+          "type": {
+            "enum": ["string", "words", "list", "bool"],
+            "default": "string",
+            "description": "string: any text; words: words of Latin letters and digits, as for snake and Camel; list: comma-separated items; bool: true or false."
+          },
+          "choices": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "The allowed values of a string or words parameter."
+          },
+          "default": {
+            "type": "string",
+            "description": "The value when the parameter is not given; a parameter without a default is required."
+          }
+        }
+      }
+    },
+    "include": {
+      "type": "array",
+      "description": "Kinds applied with this one, in order, after its own templates.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind"],
+        "properties": {
+          "kind": { "type": "string", "description": "The included kind." },
+          "at": { "type": "string", "description": "Template: where the kind is applied, relative to where this kind is applied." },
+          "each": { "type": "string", "description": "A list parameter: the include is applied once per item, with {{.item}} and {{.index}}." },
+          "if": { "type": "string", "description": "Template: the include is applied when it gives true." },
+          "with": {
+            "type": "object",
+            "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+            "additionalProperties": { "type": "string" },
+            "description": "Templates: the parameters the included kind gets."
+          }
+        }
+      }
+    },
+    "next": { "type": "string", "description": "Template: printed after a successful run." },
+    "examples": {
+      "type": "array",
+      "description": "Parameter sets stc check plans, and stc show prints as commands.",
+      "items": {
+        "type": "object",
+        "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+        "additionalProperties": { "type": ["string", "number", "boolean"] }
+      }
+    }
+  }
+}
+`
+
+// configSchema is the JSON Schema of config.yaml, printed by stc schema config.
+const configSchema = `{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "stc config.yaml",
+  "description": "Project-wide values of stc, {{.project.<key>}} in every template.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "values": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+      "additionalProperties": { "type": ["string", "number", "boolean"] }
+    }
+  }
+}
+`

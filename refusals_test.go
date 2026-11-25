@@ -1,320 +1,321 @@
 package main_test
 
-// Tests of refusals: a line per reason in stderr, exit code 1,
-// nothing written; the reasons of one stage at once, in template path order; a refused stage stops
-// the next.
+// Tests of refusals: a line per reason in stderr, exit code 1, nothing written; the reasons of one
+// stage at once, in order; a refused stage stops the next.
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
 
-// Each refusal line, literally.
-func TestStc_Run_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
+// manifestK is the path of kind.yaml of the kind k, as refusals name it.
+const manifestK = ".stc/kinds/k/kind.yaml"
+
+// Each refusal line, literally; {root} stands for the project root.
+func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 	test.Parallel()
-	// A file beside the kind directories is not a kind.
-	twoKinds := fstest.MapFS{"k/a.txt.tmpl": templateFile("a"), "m/a.txt.tmpl": templateFile("a"), "README.md": templateFile("a")}
-	noKinds := fstest.MapFS{}
-	oneTemplate := func(templatePath, text string) fstest.MapFS {
-		return fstest.MapFS{"k/" + templatePath: templateFile(text)}
+	oneTemplate := func(manifest, templatePath, text string) fstest.MapFS {
+		return kindK(manifest, map[string]string{templatePath: text})
 	}
+	simple := oneTemplate(nameParam, "a.txt.tmpl", "a")
 	cases := []struct {
-		name      string
-		templates fstest.MapFS
-		args      []string
-		want      string
-		unixOnly  bool // windows has neither arguments that are not UTF-8 nor " in a file name
+		name  string
+		files fstest.MapFS
+		setup func(fixture)
+		args  []string
+		want  string
 	}{
+		// The command line.
 		{
-			name:      "no templates flag",
-			templates: twoKinds,
-			args:      []string{"KIND=k"},
-			want:      "stc: no templates directory: add -templates <dir>\n",
+			name: "unknown command", files: simple, args: []string{"zzz"},
+			want: `stc: unknown command "zzz": commands are new, list, show, check, schema, version and help`,
 		},
 		{
-			name:      "unknown flag",
-			templates: twoKinds,
-			args:      []string{"-zzz"},
-			want:      "flag provided but not defined: -zzz\n" + usageLine,
+			name: "no project", files: fstest.MapFS{}, args: []string{"new", "k"},
+			want: `stc: no .stc directory in "{root}" or its parents: create .stc/kinds/<kind>/kind.yaml in the project root`,
 		},
 		{
-			name:      "flag without value",
-			templates: twoKinds,
-			args:      []string{"-templates"},
-			want:      "flag needs an argument: -templates\n" + usageLine,
+			name: "no kind", files: simple, args: []string{"new"},
+			want: `stc: no kind: write stc new <kind>; kinds: k`,
 		},
 		{
-			name:      "argument without equals sign",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=k", "open"},
-			want:      `stc: argument "open" is not KEY=VALUE: write, for example, NAME=open_appeal` + "\n",
+			name: "values without kind", files: simple, args: []string{"new", "name=a"},
+			want: `stc: no kind: write stc new <kind>; kinds: k`,
 		},
 		{
-			name:      "key in lower case",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=k", "name=a"},
-			want:      `stc: key "name" is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _` + "\n",
+			name: "unknown kind", files: simple, args: []string{"new", "zz"},
+			want: `stc: kind "zz" does not exist; kinds: k`,
 		},
 		{
-			name:      "key starting with digit",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=k", "1A=a"},
-			want:      `stc: key "1A" is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _` + "\n",
+			name: "no kinds", files: fstest.MapFS{".stc/kinds": &fstest.MapFile{Mode: fs.ModeDir | 0o755}}, args: []string{"new", "zz"},
+			want: `stc: .stc/kinds has no kinds: put a kind in .stc/kinds/<kind>/kind.yaml`,
 		},
 		{
-			name:      "key with dash after valid start",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=k", "NAME-X=a"},
-			want:      `stc: key "NAME-X" is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _` + "\n",
+			name: "kind without kind.yaml", files: fstest.MapFS{".stc/kinds/m/a.txt.tmpl": templateFile("a")}, args: []string{"new", "m"},
+			want: `stc: kind "m" has no kind.yaml: add .stc/kinds/m/kind.yaml`,
 		},
 		{
-			name:      "key twice",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=k", "NAME=a", "NAME=b"},
-			want:      `stc: key "NAME" is given twice: keep one value` + "\n",
+			name: "argument without equals sign", files: simple, args: []string{"new", "k", "open"},
+			want: `stc: argument "open" is not key=value: write, for example, name=open_appeal`,
 		},
 		{
-			name:      "value with control character",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=k", "NAME=a\x01b"},
-			want:      `stc: value of "NAME" has a control character or is not UTF-8: remove it` + "\n",
+			name: "key in upper case", files: simple, args: []string{"new", "k", "NAME=a"},
+			want: `stc: key "NAME" is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _`,
 		},
 		{
-			name:      "value with delete character",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=k", "NAME=a\x7f"},
-			want:      `stc: value of "NAME" has a control character or is not UTF-8: remove it` + "\n",
+			name: "key twice", files: simple, args: []string{"new", "k", "name=a", "name=b"},
+			want: `stc: key "name" is given twice: keep one value`,
 		},
 		{
-			name:      "value not UTF-8",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=k", "NAME=\xff"},
-			want:      `stc: value of "NAME" has a control character or is not UTF-8: remove it` + "\n",
-			unixOnly:  true,
+			name: "control character in value", files: simple, args: []string{"new", "k", "name=a\tb"},
+			want: `stc: value of "name" has a control character or is not UTF-8: remove it`,
 		},
 		{
-			name:      "two reasons of values stage in argument order",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=k", "open", "name=a"},
-			want: `stc: argument "open" is not KEY=VALUE: write, for example, NAME=open_appeal` + "\n" +
-				`stc: key "name" is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _` + "\n",
+			name: "-at outside the project", files: simple, args: []string{"new", "k", "-at", "..", "name=a"},
+			want: `stc: -at ".." is outside the project "{root}"`,
 		},
 		{
-			name:      "values stage refused before kind stage",
-			templates: twoKinds,
-			args:      []string{"-templates", "t/none", "KIND=x", "NAME=a", "NAME=b"},
-			want:      `stc: key "NAME" is given twice: keep one value` + "\n",
+			name: "two reasons of the command line at once", files: simple, args: []string{"new", "k", "open", "Name=a"},
+			want: `stc: argument "open" is not key=value: write, for example, name=open_appeal` + "\n" +
+				`stc: key "Name" is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _`,
+		},
+
+		// config.yaml and kind.yaml.
+		{
+			name: "config.yaml field unknown", files: withConfig(simple, "value:\n  a: b\n"), args: []string{"new", "k", "name=a"},
+			want: `stc: .stc/config.yaml:1: unknown field "value"`,
 		},
 		{
-			name:      "templates directory absent",
-			templates: twoKinds,
-			args:      []string{"-templates", "t/none", "KIND=k"},
-			want:      `stc: templates directory "t/none" does not exist: check -templates` + "\n",
+			name: "config.yaml key invalid", files: withConfig(simple, "values:\n  Org: acme\n"), args: []string{"new", "k", "name=a"},
+			want: `stc: .stc/config.yaml: key "Org" is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _`,
 		},
 		{
-			name:      "templates directory is a file",
-			templates: twoKinds,
-			args:      []string{"-templates", "t/k/a.txt.tmpl", "KIND=k"},
-			want:      `stc: templates directory "t/k/a.txt.tmpl" does not exist: check -templates` + "\n",
+			name: "kind.yaml field misspelt", files: oneTemplate("params:\n  name:\n    defualt: x\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:3: unknown field "defualt"`,
 		},
 		{
-			name:      "output directory absent, before kind stage",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "-out", "o/none", "KIND=x"},
-			want:      `stc: output directory "o/none" does not exist: check -out` + "\n",
+			name: "kind.yaml list for mapping", files: oneTemplate("params: [name]\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:1: expected a mapping, found a list`,
 		},
 		{
-			name:      "output directory is a file",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "-out", "t/k/a.txt.tmpl", "KIND=k"},
-			want:      `stc: output directory "t/k/a.txt.tmpl" does not exist: check -out` + "\n",
+			name: "kind.yaml mapping for text", files: oneTemplate("description:\n  a: b\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:2: expected a single value, found a mapping`,
 		},
 		{
-			name:      "output directory absent with other reasons of values stage",
-			templates: twoKinds,
-			args:      []string{"-out", "o/none", "KIND=k", "open"},
-			want: "stc: no templates directory: add -templates <dir>\n" +
-				`stc: output directory "o/none" does not exist: check -out` + "\n" +
-				`stc: argument "open" is not KEY=VALUE: write, for example, NAME=open_appeal` + "\n",
+			name: "kind.yaml not YAML", files: oneTemplate("params: [\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `: line 1: did not find expected node content`,
 		},
 		{
-			name:      "no kind with kinds",
-			templates: twoKinds,
-			args:      []string{"-templates", "t"},
-			want:      "stc: no kind: add KIND=<kind>; kinds: k, m\n",
+			name: "parameter name invalid", files: oneTemplate("params:\n  Name: {}\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:2: parameter "Name" is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _`,
 		},
 		{
-			name:      "no kind with one kind",
-			templates: oneTemplate("a.txt.tmpl", "a"),
-			args:      []string{"-templates", "t"},
-			want:      "stc: no kind: add KIND=<kind>; kinds: k\n",
+			name: "parameter name reserved", files: oneTemplate("params:\n  project: {}\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:2: parameter "project" is reserved: templates already have project, item, index`,
 		},
 		{
-			name:      "no kind without kinds",
-			templates: noKinds,
-			args:      []string{"-templates", "t"},
-			want:      `stc: no kind, and "t" has no kinds: put templates in t/<kind>/` + "\n",
+			name: "parameter named at", files: oneTemplate("params:\n  at: {}\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:2: parameter "at" is reserved: examples give where they are applied with it`,
 		},
 		{
-			name:      "unknown kind with kinds",
-			templates: twoKinds,
-			args:      []string{"-templates", "t", "KIND=x"},
-			want:      `stc: kind "x" is not in "t"; kinds: k, m` + "\n",
+			name: "parameter type unknown", files: oneTemplate("params:\n  name:\n    type: int\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:3: parameter "name" has unknown type "int": use string, words, list or bool`,
 		},
 		{
-			name:      "unknown kind without kinds",
-			templates: noKinds,
-			args:      []string{"-templates", "t", "KIND=x"},
-			want:      `stc: kind "x" does not exist, and "t" has no kinds: put templates in t/<kind>/` + "\n",
+			name: "choices of a list", files: oneTemplate("params:\n  name:\n    type: list\n    choices: [a]\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:4: parameter "name" is a list and cannot have choices`,
 		},
 		{
-			name:      "kind with only NEXT.md.tmpl",
-			templates: oneTemplate("NEXT.md.tmpl", "next"),
-			args:      []string{"-templates", "t", "KIND=k"},
-			want:      `stc: kind "k" has no templates: put *.tmpl files in ` + strconv.Quote(filepath.Join("t", "k")) + "\n",
+			name: "choice not words", files: oneTemplate("params:\n  name:\n    type: words\n    choices: [a b]\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:4: parameter "name": choice "a b": the value is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal`,
 		},
 		{
-			name:      "template does not parse",
-			templates: oneTemplate("out.txt.tmpl", "{{"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want:      `stc: template "out.txt.tmpl" does not parse: template: out.txt.tmpl:1: unclosed action` + "\n",
+			name: "default not a choice", files: oneTemplate("params:\n  name:\n    choices: [a, b]\n    default: c\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:4: parameter "name": default: the value is not one of a, b`,
 		},
 		{
-			name:      "template needs value",
-			templates: oneTemplate("out.txt.tmpl", "{{.name}}"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want:      `stc: template "out.txt.tmpl" needs "NAME": add NAME=<value>` + "\n",
+			name: "include without kind", files: oneTemplate("include:\n  - at: x\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:2: include has no kind: add kind: <kind>`,
 		},
 		{
-			name:      "path of template needs value",
-			templates: oneTemplate("{{.name}}.txt.tmpl", "a"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want:      `stc: template "{{.name}}.txt.tmpl" needs "NAME": add NAME=<value>` + "\n",
+			name: "each not a list", files: oneTemplate(nameParam+"include:\n  - kind: k\n    each: name\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:5: each "name" is not a list parameter of the kind: declare it with type: list`,
 		},
 		{
-			name:      "NEXT.md.tmpl needs value",
-			templates: fstest.MapFS{"k/a.txt.tmpl": templateFile("a"), "k/NEXT.md.tmpl": templateFile("{{.next_step}}")},
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want:      `stc: template "NEXT.md.tmpl" needs "NEXT_STEP": add NEXT_STEP=<value>` + "\n",
+			name: "with key invalid", files: oneTemplate("include:\n  - kind: k\n    with:\n      Name: a\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:4: with key "Name" is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _`,
 		},
 		{
-			name:      "value not words",
-			templates: oneTemplate("out.txt.tmpl", "{{snake .name}}"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k", "NAME=open appeal"},
-			want:      `stc: template "out.txt.tmpl": value of "NAME" is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal` + "\n",
+			name: "at does not parse", files: oneTemplate("include:\n  - kind: k\n    at: '{{'\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:3: at does not parse: at:1: unclosed action`,
+		},
+
+		// Parameters.
+		{
+			name: "parameter not declared, and the one required missing", files: simple, args: []string{"new", "k", "nmae=a"},
+			want: `stc: k: parameter "nmae" is not declared; parameters: name` + "\n" +
+				`stc: k: parameter "name" is required: add name=<value>`,
 		},
 		{
-			name:      "other execution error",
-			templates: oneTemplate("out.txt.tmpl", `{{template "x"}}`),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want:      `stc: template "out.txt.tmpl" failed: template: out.txt.tmpl:1:11: executing "out.txt.tmpl" at <{{template "x"}}>: template "x" not defined` + "\n",
+			name: "parameter of a kind without parameters", files: oneTemplate("description: d\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "a=b"},
+			want: `stc: k: parameter "a" is not declared: the kind has no parameters`,
 		},
 		{
-			name:      "path with parent element",
-			templates: oneTemplate("{{.name}}.txt.tmpl", "a"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k", "NAME=../a"},
-			want:      `stc: template "{{.name}}.txt.tmpl" gives path "../a.txt" outside the output directory: a path must be relative, without .. and empty parts` + "\n",
+			name: "value not a choice", files: oneTemplate("params:\n  db:\n    choices: [postgres, none]\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "db=mysql"},
+			want: `stc: k: parameter "db": the value is not one of postgres, none`,
 		},
 		{
-			name:      "absolute path",
-			templates: oneTemplate("{{.name}}.txt.tmpl", "a"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k", "NAME=/a"},
-			want:      `stc: template "{{.name}}.txt.tmpl" gives path "/a.txt" outside the output directory: a path must be relative, without .. and empty parts` + "\n",
+			name: "value not words", files: oneTemplate("params:\n  name:\n    type: words\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "name=open appeal"},
+			want: `stc: k: parameter "name": the value is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal`,
 		},
 		{
-			name:      "path with empty element",
-			templates: oneTemplate("d/{{.name}}/a.txt.tmpl", "a"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k", "NAME="},
-			want:      `stc: template "d/{{.name}}/a.txt.tmpl" gives path "d//a.txt" outside the output directory: a path must be relative, without .. and empty parts` + "\n",
+			name: "value not bool", files: oneTemplate("params:\n  api:\n    type: bool\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "api=yes"},
+			want: `stc: k: parameter "api": the value is not true or false`,
 		},
 		{
-			name:      "path with control character",
-			templates: oneTemplate(`{{"\x01"}}.txt.tmpl`, "a"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want:      `stc: template "{{\"\\x01\"}}.txt.tmpl" gives path "\x01.txt" outside the output directory: a path must be relative, without .. and empty parts` + "\n",
-			unixOnly:  true,
+			name: "list with an empty item", files: oneTemplate("params:\n  items:\n    type: list\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "items=a,,b"},
+			want: `stc: k: parameter "items": the value has an empty item: write items separated by commas, for example a,b`,
+		},
+
+		// Templates.
+		{
+			name: "kind without templates", files: kindK(nameParam, nil), args: []string{"new", "k", "name=a"},
+			want: `stc: k: kind has no templates and no includes: add *.tmpl files to .stc/kinds/k`,
 		},
 		{
-			name:      "path not UTF-8",
-			templates: oneTemplate(`{{"\xff"}}.txt.tmpl`, "a"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want:      `stc: template "{{\"\\xff\"}}.txt.tmpl" gives path "\xff.txt" outside the output directory: a path must be relative, without .. and empty parts` + "\n",
-			unixOnly:  true,
+			name: "template uses a key without value", files: oneTemplate(nameParam, "a.txt.tmpl", "{{.zzz}}"), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.txt.tmpl" uses "zzz", which is neither a parameter of the kind nor a value of config.yaml`,
 		},
 		{
-			name:      "two templates give one path",
-			templates: fstest.MapFS{"k/a.txt.tmpl": templateFile("a"), "k/{{.name}}.txt.tmpl": templateFile("b")},
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k", "NAME=a"},
-			want:      `stc: templates "a.txt.tmpl" and "{{.name}}.txt.tmpl" give the same file "a.txt": fix the template paths` + "\n",
+			name: "template uses a project value without value", files: oneTemplate(nameParam, "a.txt.tmpl", "{{.project.org}}"), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.txt.tmpl" uses "org", which is neither a parameter of the kind nor a value of config.yaml`,
 		},
 		{
-			name:      "invalid Go with two errors",
-			templates: oneTemplate("a.go.tmpl", "package p\nfunc f() { ) }\nfunc g() { ) }\n"),
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want:      `stc: template "a.go.tmpl" gives invalid Go in "a.go": 2:12: expected statement, found ')'` + "\n",
+			name: "template does not parse", files: oneTemplate(nameParam, "a.txt.tmpl", "{{"), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.txt.tmpl" does not parse: a.txt.tmpl:1: unclosed action`,
 		},
 		{
-			name:      "NEXT.md.tmpl first, before a template earlier in path order",
-			templates: fstest.MapFS{"k/A.txt.tmpl": templateFile("{{.first}}"), "k/NEXT.md.tmpl": templateFile("{{.second}}")},
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want: `stc: template "NEXT.md.tmpl" needs "SECOND": add SECOND=<value>` + "\n" +
-				`stc: template "A.txt.tmpl" needs "FIRST": add FIRST=<value>` + "\n",
+			name: "next uses a key without value", files: oneTemplate(nameParam+"next: '{{.zzz}}'\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "name=a"},
+			want: `stc: k: next uses "zzz", which is neither a parameter of the kind nor a value of config.yaml`,
 		},
 		{
-			name:      "two reasons of templates stage in template path order",
-			templates: fstest.MapFS{"k/b/a.txt.tmpl": templateFile("{{.first}}"), "k/a.txt.tmpl": templateFile("{{.second}}")},
-			args:      []string{"-templates", "t", "-out", "o", "KIND=k"},
-			want: `stc: template "a.txt.tmpl" needs "SECOND": add SECOND=<value>` + "\n" +
-				`stc: template "b/a.txt.tmpl" needs "FIRST": add FIRST=<value>` + "\n",
+			name: "string value not words in a template", files: oneTemplate(nameParam, "a.txt.tmpl", "{{snake .name}}"), args: []string{"new", "k", "name=open appeal"},
+			want: `stc: k: template "a.txt.tmpl": value of "name" is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal`,
+		},
+		{
+			name: "path outside", files: oneTemplate(nameParam, "{{.name}}/a.txt.tmpl", "a"), args: []string{"new", "k", "name=../x"},
+			want: `stc: k: template "{{.name}}/a.txt.tmpl" gives path "../x/a.txt" outside the place the kind is applied: a path must be relative, without .. and empty parts`,
+		},
+		{
+			name: "path with empty element", files: oneTemplate(nameParam, "d/{{.name}}/a.txt.tmpl", "a"), args: []string{"new", "k", "name="},
+			want: `stc: k: template "d/{{.name}}/a.txt.tmpl" gives path "d//a.txt" outside the place the kind is applied: a path must be relative, without .. and empty parts`,
+		},
+		{
+			name:  "two templates give one path",
+			files: kindK(nameParam, map[string]string{"a.txt.tmpl": "a", "{{.name}}.txt.tmpl": "b"}), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "{{.name}}.txt.tmpl" gives the file "a.txt", which k template "a.txt.tmpl" gives too: fix the template paths`,
+		},
+		{
+			name: "file exists", files: simple, setup: func(fixture fixture) { fixture.write("a.txt", "mine") }, args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.txt.tmpl" gives "a.txt", which already exists: stc does not overwrite files; choose another value or remove the file yourself`,
+		},
+		{
+			name: "invalid Go with two errors", files: oneTemplate(nameParam, "a.go.tmpl", "package p\nfunc f() { ) }\nfunc g() { ) }\n"), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.go.tmpl" gives invalid Go in "a.go": 2:12: expected statement, found ')'`,
+		},
+		{
+			name:  "two reasons of the template stage in order, next first",
+			files: kindK(nameParam+"next: '{{.third}}'\n", map[string]string{"b/a.txt.tmpl": "{{.first}}", "a.txt.tmpl": "{{.second}}"}), args: []string{"new", "k", "name=a"},
+			want: `stc: k: next uses "third", which is neither a parameter of the kind nor a value of config.yaml` + "\n" +
+				`stc: k: template "a.txt.tmpl" uses "second", which is neither a parameter of the kind nor a value of config.yaml` + "\n" +
+				`stc: k: template "b/a.txt.tmpl" uses "first", which is neither a parameter of the kind nor a value of config.yaml`,
+		},
+		{
+			name: "refused parameters stop the template stage", files: oneTemplate(nameParam, "a.txt.tmpl", "{{.zzz}}"), args: []string{"new", "k"},
+			want: `stc: k: parameter "name" is required: add name=<value>`,
 		},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
-			if testCase.unixOnly && runtime.GOOS == "windows" {
-				test.Skip(`windows has neither arguments that are not UTF-8 nor " in a file name`)
-			}
 			// Arrange
-			fixture := newFixture(test, testCase.templates)
+			fixture := newFixture(test, testCase.files)
+			if testCase.setup != nil {
+				testCase.setup(fixture)
+			}
+			before := fixture.snapshot()
+			root, err := filepath.EvalSymlinks(fixture.root)
+			if err != nil {
+				test.Fatal(err)
+			}
 
 			// Act
 			result := fixture.run(testCase.args...)
 
 			// Assert
-			if want := (outcome{stderr: testCase.want, code: 1}); result != want {
+			want := outcome{stderr: strings.ReplaceAll(testCase.want, "{root}", root) + "\n", code: 1}
+			if result != want {
 				test.Errorf("run = %+v, want %+v", result, want)
 			}
-			fixture.assertNothingWritten()
+			fixture.assertUnchanged(before)
 		})
 	}
 }
 
+// withConfig adds config.yaml with text to files and gives files.
+func withConfig(files fstest.MapFS, text string) fstest.MapFS {
+	result := fstest.MapFS{".stc/config.yaml": templateFile(text)}
+	for filePath, file := range files {
+		result[filePath] = file
+	}
+	return result
+}
+
+// A wrong flag is printed by the flag package with the usage after it; stc without a command
+// prints the usage; both to stderr with exit code 1.
+func TestStc_Run_WrongFlagOrNoCommand_PrintsUsage(test *testing.T) {
+	test.Parallel()
+	fixture := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+	for _, check := range []struct {
+		args   []string
+		prefix string
+	}{
+		{[]string{"new", "-zzz"}, "flag provided but not defined: -zzz\nusage: stc <command> [arguments]\n"},
+		{[]string{"new", "k", "-at"}, "flag needs an argument: -at\nusage: stc <command> [arguments]\n"},
+		{nil, "usage: stc <command> [arguments]\n"},
+	} {
+		result := fixture.run(check.args...)
+		if !strings.HasPrefix(result.stderr, check.prefix) || result.stdout != "" || result.code != 1 {
+			test.Errorf("stc %v = %+v, want stderr starting %q and exit code 1", check.args, result, check.prefix)
+		}
+	}
+}
+
 // A template that cannot be read is a refusal with the OS error.
-func TestStc_Run_TemplateUnreadable_RefusesWithOSError(test *testing.T) {
+func TestStc_New_TemplateUnreadable_RefusesWithOSError(test *testing.T) {
 	if runtime.GOOS == "windows" {
 		test.Skip("a symbolic link needs a privilege on windows")
 	}
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, fstest.MapFS{"k/a.txt.tmpl": templateFile("a")})
-	if err := os.Symlink("none", filepath.Join(fixture.root, "t", "k", "b.txt.tmpl")); err != nil {
+	fixture := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+	if err := os.Symlink("none", filepath.Join(fixture.root, ".stc", "kinds", "k", "b.txt.tmpl")); err != nil {
 		test.Fatal(err)
 	}
+	before := fixture.snapshot()
 
 	// Act
-	result := fixture.run("-templates", "t", "-out", "o", "KIND=k")
+	result := fixture.run("new", "k", "name=a")
 
 	// Assert
-	want := outcome{
-		stderr: `stc: template "b.txt.tmpl" cannot be read: open t/k/b.txt.tmpl: no such file or directory` + "\n",
-		code:   1,
+	wantPrefix := `stc: k: template "b.txt.tmpl" cannot be read: open `
+	if !strings.HasPrefix(result.stderr, wantPrefix) || !strings.HasSuffix(result.stderr, "b.txt.tmpl: no such file or directory\n") || result.code != 1 {
+		test.Errorf("run = %+v, want one line %q<path>: no such file or directory", result, wantPrefix)
 	}
-	if result != want {
-		test.Errorf("run = %+v, want %+v", result, want)
-	}
-	fixture.assertNothingWritten()
+	fixture.assertUnchanged(before)
 }

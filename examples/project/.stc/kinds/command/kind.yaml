@@ -1,0 +1,17 @@
+description: A command of greeter, registered in commands.go
+
+params:
+  name:
+    help: command name, e.g. say_goodbye
+    type: words
+  message:
+    help: what the command prints; its words by default
+    default: ""
+
+next: |
+  Write the body of {{camel .name}} in {{snake .name}}.go, then try it: go run . {{snake .name}}
+
+examples:
+  - name: say_goodbye
+  - name: wave
+    message: o/

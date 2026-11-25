@@ -1,14 +1,15 @@
-// Command stc (Standard Template Construct) is a scaffolding tool: from the templates of one
-// kind and KEY=VALUE values it creates new files, inserts text into existing files at marker lines,
-// and prints what is left to do by hand. It never overwrites a file, so a file written by hand is
-// never spoiled. It knows nothing about the project that calls it: every path, name and kind comes
-// from the templates directory and the command line.
+// Command stc (Standard Template Construct) is a scaffolding tool: a project keeps its standard in
+// .stc/ as kinds, recipes of templates with declared parameters that may include each other, and
+// `stc new <kind>` applies one. It creates files, inserts text into existing files at marker
+// lines, and prints what is left to do by hand. It never overwrites a file, so a file written by
+// hand is never spoiled, and a refused run changes nothing.
 //
-// Read from run: the values and flags are checked, then the kind, then the templates; a refusal at
-// one stage prints all its lines and stops before the next. buildPlan in plan.go executes every
-// template and its path and checks the output before anything is written; insert.go places the
-// text of insert templates at their markers; writeFiles in write.go writes the plan and undoes the
-// run on a failure; names.go gives the name forms of a value. Exit code 0 is success, 1 a refusal
+// Read from run: openProject in project.go finds .stc/ and reads config.yaml; loadKind reads and
+// checks a kind.yaml. A run of new goes in stages, each printing all its refusals and stopping
+// before the next: the command line, the kind, resolve in resolve.go (parameters and the tree of
+// includes), buildPlan in plan.go (every template executed and checked, inserts by insert.go),
+// writeFiles in write.go (written at once, undone on a failure). check.go checks every kind,
+// output.go prints, names.go gives the name forms of a value. Exit code 0 is success, 1 a refusal
 // with nothing changed on disk, 2 a failed write.
 package main
 
@@ -18,58 +19,116 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
+	"path/filepath"
 	"runtime/debug"
-	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
 // The lines stc prints. What a person typed or named (arguments, keys, kinds, paths) goes quoted
 // with %q, so it stands apart from the text around it and a control character in it cannot break
-// the line; reference text and error texts go as they are; values are never printed.
+// the line; reference text and error texts go as they are; values given to a kind are never
+// printed. The lines of a node have no "stc: " of their own: node.refusal adds it with the chain.
 const (
-	msgUsage = `usage: stc -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
+	msgUsage = `usage: stc <command> [arguments]
 
-Creates the files of one kind from templates and inserts text into existing files at
-stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
+Applies the kinds of the project in .stc/kinds/: creates files and inserts text into existing
+files at stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
 
-  -templates <dir>  templates directory, one subdirectory per kind
-  -out <dir>        directory the output paths start from (default ".")
-  -version          print the version and exit`
-	msgNoTemplatesFlag      = "stc: no templates directory: add -templates <dir>"
-	msgNotKeyValue          = "stc: argument %q is not KEY=VALUE: write, for example, NAME=open_appeal"
-	msgInvalidKey           = "stc: key %q is invalid: a key is an uppercase Latin letter followed by uppercase letters, digits and _"
-	msgKeyTwice             = "stc: key %q is given twice: keep one value"
-	msgControlValue         = "stc: value of %q has a control character or is not UTF-8: remove it"
-	msgNoOutputDirectory    = "stc: output directory %q does not exist: check -out"
-	msgNoTemplatesDirectory = "stc: templates directory %q does not exist: check -templates"
-	msgNoKind               = "stc: no kind: add KIND=<kind>; kinds: %s"
-	msgNoKindNoKinds        = "stc: no kind, and %q has no kinds: put templates in %s/<kind>/"
-	msgUnknownKind          = "stc: kind %q is not in %q; kinds: %s"
-	msgUnknownKindNoKinds   = "stc: kind %q does not exist, and %q has no kinds: put templates in %s/<kind>/"
-	msgKindWithoutTemplates = "stc: kind %q has no templates: put *.tmpl files in %q"
-	msgTemplateUnreadable   = "stc: template %q cannot be read: %s"
-	msgTemplateParse        = "stc: template %q does not parse: %s"
-	msgTemplateNeedsKey     = "stc: template %q needs %q: add %s=<value>"
-	msgTemplateNotWords     = "stc: template %q: value of %q is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
-	msgTemplateFailed       = "stc: template %q failed: %s"
-	msgPathOutside          = "stc: template %q gives path %q outside the output directory: a path must be relative, without .. and empty parts"
-	msgSamePath             = "stc: templates %q and %q give the same file %q: fix the template paths"
-	msgFileExists           = "stc: file %q already exists: stc does not overwrite files; choose another value or remove the file yourself"
-	msgInvalidGo            = "stc: template %q gives invalid Go in %q: %s"
-	msgTargetMissing        = "stc: template %q inserts into %q, which does not exist: create the file first or fix the template path"
-	msgTargetNotFile        = "stc: template %q inserts into %q, which is not a regular file"
-	msgTargetUnreadable     = "stc: template %q cannot read %q: %s"
-	msgNoMarker             = "stc: template %q inserts at stc:%s, but %q has no line with it: add a line with stc:%s where the text goes"
-	msgManyMarkers          = "stc: template %q inserts at stc:%s, but %q has %d lines with it: keep one"
-	msgMarkerInText         = "stc: template %q gives text with its own marker stc:%s: remove the marker from the template"
-	msgAlreadyInserted      = "stc: %q already has the text template %q inserts: stc does not insert it twice"
+commands:
+  new <kind> [-at <dir>] [-dry-run] [-json] [key=value ...]
+                    apply a kind at the project root, or at <dir>
+  list [-json]      list the kinds
+  show <kind> [-json]
+                    show the parameters, includes and examples of a kind
+  check             check every kind and plan its examples
+  schema [kind|config]
+                    print the JSON Schema of kind.yaml or config.yaml
+  version           print the version
+  help              print this help`
+
+	// The command line.
+	msgUnknownCommand     = "stc: unknown command %q: commands are new, list, show, check, schema, version and help"
+	msgExtraArgument      = "stc: %s takes no argument %q"
+	msgNoKindArgument     = "stc: no kind: write stc %s <kind>; kinds: %s"
+	msgNotKeyValue        = "stc: argument %q is not key=value: write, for example, name=open_appeal"
+	msgInvalidKey         = "stc: key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgKeyTwice           = "stc: key %q is given twice: keep one value"
+	msgControlValue       = "stc: value of %q has a control character or is not UTF-8: remove it"
+	msgAtOutside          = "stc: -at %q is outside the project %q"
+	msgSchemaUnknown      = "stc: no schema %q: write stc schema kind or stc schema config"
+	msgNoWorkingDirectory = "stc: the current directory cannot be read: %s"
+	msgNoProject          = "stc: no .stc directory in %q or its parents: create .stc/kinds/<kind>/kind.yaml in the project root"
+
+	// The files of .stc/.
+	msgFileUnreadable      = "stc: %s cannot be read: %s"
+	msgUnknownField        = "stc: %s:%s: unknown field %q"
+	msgWrongShape          = "stc: %s:%s: expected %s, found %s"
+	msgYAMLInvalid         = "stc: %s: %s"
+	msgConfigKeyInvalid    = "stc: %s: key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgNoKinds             = "stc: %s has no kinds: put a kind in %s/<kind>/kind.yaml"
+	msgUnknownKind         = "stc: kind %q does not exist; kinds: %s"
+	msgKindWithoutManifest = "stc: kind %q has no kind.yaml: add %s"
+	msgParamNameInvalid    = "stc: %s: parameter %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgParamNameReserved   = "stc: %s: parameter %q is reserved: templates already have %s"
+	msgParamNameAt         = "stc: %s: parameter \"at\" is reserved: examples give where they are applied with it"
+	msgParamTypeUnknown    = "stc: %s: parameter %q has unknown type %q: use string, words, list or bool"
+	msgChoicesForType      = "stc: %s: parameter %q is a %s and cannot have choices"
+	msgChoiceInvalid       = "stc: %s: parameter %q: choice %q: %s"
+	msgDefaultInvalid      = "stc: %s: parameter %q: default: %s"
+	msgIncludeWithoutKind  = "stc: %s: include has no kind: add kind: <kind>"
+	msgEachNotList         = "stc: %s: each %q is not a list parameter of the kind: declare it with type: list"
+	msgFieldParse          = "stc: %s: %s does not parse: %s"
+	msgWithKeyInvalid      = "stc: %s: with key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
+
+	// What is wrong with a value, after "parameter %q: " or "default: ".
+	problemNotWords  = "the value is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
+	problemNotBool   = "the value is not true or false"
+	problemBadList   = "the value has an empty item: write items separated by commas, for example a,b"
+	problemNotChoice = "the value is not one of %s"
+
+	// Lines of a node.
+	msgParamUndeclared      = "parameter %q is not declared; parameters: %s"
+	msgParamUndeclaredNone  = "parameter %q is not declared: the kind has no parameters"
+	msgParamRequired        = "parameter %q is required: add %s=<value>"
+	msgParamRequiredInclude = "parameter %q is required: add it to with of the include in kind %q"
+	msgParamValue           = "parameter %q: %s"
+	msgParamControl         = "value of parameter %q has a control character or is not UTF-8"
+	msgInInclude            = "include %d: %s"
+	msgCycle                = "kind %q includes itself: %s"
+	msgIfNotBool            = "include %d: if gives neither true nor false"
+	msgAtInvalid            = "include %d: at gives a path outside the place the kind is applied: a path must be relative, without .. and empty parts"
+	msgKindEmpty            = "kind has no templates and no includes: add *.tmpl files to %s"
+	msgTemplatesUnreadable  = "templates cannot be read: %s"
+	msgTemplateUnreadable   = "template %q cannot be read: %s"
+	msgParse                = "%s does not parse: %s"
+	msgUsesMissing          = "%s uses %q, which is neither a parameter of the kind nor a value of config.yaml"
+	msgNotWordsIn           = "%s: value of %q is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
+	msgFailed               = "%s failed: %s"
+	msgPathOutside          = "%s gives path %q outside the place the kind is applied: a path must be relative, without .. and empty parts"
+	msgSamePath             = "%s gives the file %q, which %s gives too: fix the template paths"
+	msgFileExists           = "%s gives %q, which already exists: stc does not overwrite files; choose another value or remove the file yourself"
+	msgInvalidGo            = "%s gives invalid Go in %q: %s"
+	msgTargetMissing        = "%s inserts into %q, which does not exist and is not created before it: create the file first or fix the template path"
+	msgTargetNotFile        = "%s inserts into %q, which is not a regular file"
+	msgTargetUnreadable     = "%s cannot read %q: %s"
+	msgNoMarker             = "%s inserts at stc:%s, but %q has no line with it: add a line with stc:%s where the text goes"
+	msgManyMarkers          = "%s inserts at stc:%s, but %q has %d lines with it: keep one"
+	msgMarkerInText         = "%s gives text with its own marker stc:%s: remove the marker from the template"
+	msgAlreadyInserted      = "%q already has the text %s inserts: stc does not insert it twice"
+
+	// The write and its result.
 	msgWriteFailed          = "stc: writing %q failed: %s; the changes of this run are undone"
 	msgWriteFailedLeftovers = "stc: writing %q failed: %s; could not undo the changes to %s; check them yourself"
 	msgCreated              = "created %s"
 	msgUpdated              = "updated %s"
 	msgVersion              = "stc %s"
+
+	// check.
+	msgExampleRefusal   = "stc: %s example %d: %s"
+	msgExampleAtInvalid = "stc: at %q is outside the project: a path must be relative, without .. and empty parts"
+	msgNoExamples       = "stc: kind %q has no examples: add examples to %s so that stc check plans it"
+	msgChecked          = "checked %d kinds and %d examples"
 )
 
 // Exit codes: a refusal leaves the disk as it was, a failed write may not.
@@ -79,49 +138,41 @@ const (
 	exitWriteFailure = 2
 )
 
-// version is set at release build time with -ldflags "-X main.version=v1.2.3"; without it the
-// module version from the build information is used, as go install gives it.
+// version is set at build time with -ldflags "-X main.version=v1.2.3"; without it the module
+// version from the build information is used, as go install gives it.
 var version = ""
-
-// kindKey is the value that selects the kind; stc treats every other key alike.
-const kindKey = "KIND"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run creates the files of one kind from args and gives the exit code.
+// run runs the command in args and gives the exit code.
 func run(args []string, stdout, stderr io.Writer) int {
-	command, refusals, parseErr := readCommandLine(args, stdout, stderr)
-	switch {
-	case errors.Is(parseErr, flag.ErrHelp):
-		return exitSuccess
-	case parseErr != nil:
+	if len(args) == 0 {
+		printLines(stderr, []string{msgUsage})
 		return exitRefusal
-	case command.showVersion:
+	}
+	command, rest := args[0], args[1:]
+	switch command {
+	case "new":
+		return runNew(rest, stdout, stderr)
+	case "list":
+		return runList(rest, stdout, stderr)
+	case "show":
+		return runShow(rest, stdout, stderr)
+	case "check":
+		return runCheck(rest, stdout, stderr)
+	case "schema":
+		return runSchema(rest, stdout, stderr)
+	case "version", "-version", "--version":
 		printLines(stdout, []string{fmt.Sprintf(msgVersion, currentVersion())})
 		return exitSuccess
-	case len(refusals) > 0:
-		return refuse(stderr, refusals)
+	case "help", "-h", "-help", "--help":
+		printLines(stdout, []string{msgUsage})
+		return exitSuccess
+	default:
+		return refuse(stderr, []string{fmt.Sprintf(msgUnknownCommand, command)})
 	}
-
-	kind := command.values[kindKey]
-	if refusals := checkKind(command.templatesDirectory, kind); len(refusals) > 0 {
-		return refuse(stderr, refusals)
-	}
-
-	plan, refusals := buildPlan(command.templatesDirectory, kind, command.outputDirectory, command.values)
-	if len(refusals) > 0 {
-		return refuse(stderr, refusals)
-	}
-
-	if failure := writeFiles(command.outputDirectory, plan); failure != nil {
-		printLines(stderr, []string{failure.String()})
-		return exitWriteFailure
-	}
-
-	printSummary(stdout, plan)
-	return exitSuccess
 }
 
 // refuse prints the refusals of a stage and gives the exit code of a refusal.
@@ -130,56 +181,129 @@ func refuse(stderr io.Writer, refusals []string) int {
 	return exitRefusal
 }
 
-// commandLine is what one run is asked to do.
-type commandLine struct {
-	templatesDirectory string
-	outputDirectory    string
-	values             map[string]string // by key as written, KIND among them
-	showVersion        bool
+// newCommand is what one run of new is asked to do.
+type newCommand struct {
+	kind   string
+	at     string // slash path from the project root
+	dryRun bool
+	json   bool
+	values map[string]string
 }
 
-// readCommandLine reads the flags and KEY=VALUE values of args. Help asked with -h is printed to
-// stdout; a wrong flag is printed by the flag package to stderr with the usage after it. Both are
-// given as an error; the other refusals are lines.
-func readCommandLine(args []string, stdout, stderr io.Writer) (commandLine, []string, error) {
-	flags := flag.NewFlagSet("stc", flag.ContinueOnError)
+// parseFlags reads the flags of a command anywhere among its arguments and gives the other
+// arguments in order. Help asked with -h is printed to stdout; a wrong flag is printed by the flag
+// package to stderr with the usage after it. Both are given as an error.
+func parseFlags(flags *flag.FlagSet, args []string, stdout, stderr io.Writer) ([]string, error) {
 	flags.SetOutput(stderr)
 	flags.Usage = func() {}
-	templatesDirectory := flags.String("templates", "", "templates directory, one subdirectory per kind")
-	outputDirectory := flags.String("out", ".", "directory the output paths start from")
-	showVersion := flags.Bool("version", false, "print the version and exit")
-	if err := flags.Parse(args); err != nil {
-		usageOutput := stderr
-		if errors.Is(err, flag.ErrHelp) {
-			usageOutput = stdout
+	var positional []string
+	for {
+		if err := flags.Parse(args); err != nil {
+			usageOutput := stderr
+			if errors.Is(err, flag.ErrHelp) {
+				usageOutput = stdout
+			}
+			printLines(usageOutput, []string{msgUsage})
+			return nil, fmt.Errorf("read flags: %w", err)
 		}
-		printLines(usageOutput, []string{msgUsage})
-		return commandLine{}, nil, fmt.Errorf("read flags: %w", err)
+		if flags.NArg() == 0 {
+			return positional, nil
+		}
+		positional = append(positional, flags.Arg(0))
+		args = flags.Args()[1:]
 	}
-	if *showVersion {
-		return commandLine{showVersion: true}, nil, nil
-	}
-
-	var refusals []string
-	if *templatesDirectory == "" {
-		refusals = append(refusals, msgNoTemplatesFlag)
-	}
-	if info, err := os.Stat(*outputDirectory); err != nil || !info.IsDir() {
-		refusals = append(refusals, fmt.Sprintf(msgNoOutputDirectory, *outputDirectory))
-	}
-	values, valueRefusals := readValues(flags.Args())
-	command := commandLine{
-		templatesDirectory: *templatesDirectory,
-		outputDirectory:    *outputDirectory,
-		values:             values,
-	}
-	return command, append(refusals, valueRefusals...), nil
 }
 
-// keyPattern is the grammar of a key: it has no character that needs escaping in a line.
-var keyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+// exitOfFlags gives the exit code of a failed parseFlags.
+func exitOfFlags(err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return exitSuccess
+	}
+	return exitRefusal
+}
 
-// readValues reads KEY=VALUE arguments into values by key.
+// runNew applies a kind.
+func runNew(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("new", flag.ContinueOnError)
+	at := flags.String("at", "", "directory the kind is applied at")
+	dryRun := flags.Bool("dry-run", false, "plan and print the plan, write nothing")
+	asJSON := flags.Bool("json", false, "print the result as JSON")
+	positional, err := parseFlags(flags, args, stdout, stderr)
+	if err != nil {
+		return exitOfFlags(err)
+	}
+	report := reporter{stdout: stdout, stderr: stderr, json: *asJSON}
+
+	current, refusals := openProject()
+	if len(refusals) > 0 {
+		return report.refuse(refusals)
+	}
+	command, refusals := readNewCommand(current, positional, *at)
+	command.dryRun, command.json = *dryRun, *asJSON
+	if len(refusals) > 0 {
+		return report.refuse(refusals)
+	}
+
+	top, refusals := current.loadKind(command.kind)
+	if len(refusals) > 0 {
+		return report.refuse(refusals)
+	}
+	tree, refusals := current.resolve(top, command.values, command.at, top.name, "", "", []string{top.name})
+	if len(refusals) > 0 {
+		return report.refuse(refusals)
+	}
+	plan, refusals := buildPlan(current.root, tree)
+	if len(refusals) > 0 {
+		return report.refuse(refusals)
+	}
+
+	if command.dryRun {
+		report.printPlan(plan)
+		return exitSuccess
+	}
+	if failure := writeFiles(current.root, plan); failure != nil {
+		report.failWrite(failure.String())
+		return exitWriteFailure
+	}
+	report.printResult(plan)
+	return exitSuccess
+}
+
+// readNewCommand reads the kind, -at and key=value values of new.
+func readNewCommand(current *project, positional []string, at string) (newCommand, []string) {
+	command := newCommand{at: "."}
+	var refusals []string
+	if len(positional) == 0 || strings.Contains(positional[0], "=") {
+		refusals = append(refusals, current.noKindArgument("new"))
+	} else {
+		command.kind, positional = positional[0], positional[1:]
+	}
+
+	if at != "" {
+		absolute, err := filepath.Abs(at)
+		relative, relErr := filepath.Rel(current.root, absolute)
+		if err != nil || relErr != nil || (relative != "." && !filepath.IsLocal(relative)) {
+			refusals = append(refusals, fmt.Sprintf(msgAtOutside, at, current.root))
+		} else {
+			command.at = filepath.ToSlash(relative)
+		}
+	}
+
+	values, valueRefusals := readValues(positional)
+	command.values = values
+	return command, append(refusals, valueRefusals...)
+}
+
+// noKindArgument gives the refusal of a command without its kind.
+func (current *project) noKindArgument(command string) string {
+	names := current.kindNames()
+	if len(names) == 0 {
+		return fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())
+	}
+	return fmt.Sprintf(msgNoKindArgument, command, strings.Join(names, ", "))
+}
+
+// readValues reads key=value arguments into values by key.
 func readValues(args []string) (map[string]string, []string) {
 	values := map[string]string{}
 	given := map[string]bool{}
@@ -205,37 +329,85 @@ func readValues(args []string) (map[string]string, []string) {
 	return values, refusals
 }
 
-// hasControl says text has a character from U+0000 to U+001F or U+007F.
-func hasControl(text string) bool {
-	return strings.ContainsFunc(text, func(char rune) bool { return char < ' ' || char == '\x7f' })
-}
-
-// checkKind checks that the templates directory exists and has kind as a subdirectory.
-func checkKind(templatesDirectory, kind string) []string {
-	entries, err := os.ReadDir(templatesDirectory)
+// runList lists the kinds of the project.
+func runList(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("list", flag.ContinueOnError)
+	asJSON := flags.Bool("json", false, "print the kinds as JSON")
+	positional, err := parseFlags(flags, args, stdout, stderr)
 	if err != nil {
-		return []string{fmt.Sprintf(msgNoTemplatesDirectory, templatesDirectory)}
+		return exitOfFlags(err)
+	}
+	if len(positional) > 0 {
+		return refuse(stderr, []string{fmt.Sprintf(msgExtraArgument, "list", positional[0])})
+	}
+	current, refusals := openProject()
+	if len(refusals) > 0 {
+		return refuse(stderr, refusals)
 	}
 
-	var kinds []string
-	for _, entry := range entries {
-		if entry.IsDir() {
-			kinds = append(kinds, entry.Name())
+	var kinds []*kind
+	for _, name := range current.kindNames() {
+		loaded, loadRefusals := current.loadKind(name)
+		refusals = append(refusals, loadRefusals...)
+		if loaded != nil {
+			kinds = append(kinds, loaded)
 		}
 	}
-	kindList := strings.Join(kinds, ", ")
-	switch {
-	case slices.Contains(kinds, kind):
-		return nil
-	case kind == "" && len(kinds) > 0:
-		return []string{fmt.Sprintf(msgNoKind, kindList)}
-	case kind == "":
-		return []string{fmt.Sprintf(msgNoKindNoKinds, templatesDirectory, templatesDirectory)}
-	case len(kinds) > 0:
-		return []string{fmt.Sprintf(msgUnknownKind, kind, templatesDirectory, kindList)}
-	default:
-		return []string{fmt.Sprintf(msgUnknownKindNoKinds, kind, templatesDirectory, templatesDirectory)}
+	if len(refusals) > 0 {
+		return refuse(stderr, refusals)
 	}
+	if len(kinds) == 0 {
+		return refuse(stderr, []string{fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())})
+	}
+	printKinds(stdout, kinds, *asJSON)
+	return exitSuccess
+}
+
+// runShow shows one kind.
+func runShow(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("show", flag.ContinueOnError)
+	asJSON := flags.Bool("json", false, "print the kind as JSON")
+	positional, err := parseFlags(flags, args, stdout, stderr)
+	if err != nil {
+		return exitOfFlags(err)
+	}
+	current, refusals := openProject()
+	if len(refusals) > 0 {
+		return refuse(stderr, refusals)
+	}
+	switch {
+	case len(positional) == 0:
+		return refuse(stderr, []string{current.noKindArgument("show")})
+	case len(positional) > 1:
+		return refuse(stderr, []string{fmt.Sprintf(msgExtraArgument, "show", positional[1])})
+	}
+
+	loaded, refusals := current.loadKind(positional[0])
+	if len(refusals) > 0 {
+		return refuse(stderr, refusals)
+	}
+	printKind(stdout, loaded, *asJSON)
+	return exitSuccess
+}
+
+// runSchema prints the JSON Schema of kind.yaml or config.yaml.
+func runSchema(args []string, stdout, stderr io.Writer) int {
+	which := "kind"
+	switch {
+	case len(args) > 1:
+		return refuse(stderr, []string{fmt.Sprintf(msgExtraArgument, "schema", args[1])})
+	case len(args) == 1:
+		which = args[0]
+	}
+	switch which {
+	case "kind":
+		printLines(stdout, []string{strings.TrimSuffix(kindSchema, "\n")})
+	case "config":
+		printLines(stdout, []string{strings.TrimSuffix(configSchema, "\n")})
+	default:
+		return refuse(stderr, []string{fmt.Sprintf(msgSchemaUnknown, which)})
+	}
+	return exitSuccess
 }
 
 // currentVersion gives the version stc was built with, or devel for a build from a work tree.
@@ -247,29 +419,6 @@ func currentVersion() string {
 		return info.Main.Version
 	}
 	return "devel"
-}
-
-// printSummary prints a line per created or updated file in path order, then the executed
-// NEXT.md.tmpl after an empty line.
-func printSummary(stdout io.Writer, plan writePlan) {
-	type summaryLine struct{ path, text string }
-	summary := make([]summaryLine, 0, len(plan.files)+len(plan.updates))
-	for _, file := range plan.files {
-		summary = append(summary, summaryLine{file.path, fmt.Sprintf(msgCreated, file.path)})
-	}
-	for _, update := range plan.updates {
-		summary = append(summary, summaryLine{update.path, fmt.Sprintf(msgUpdated, update.path)})
-	}
-	slices.SortFunc(summary, func(first, second summaryLine) int { return strings.Compare(first.path, second.path) })
-
-	lines := make([]string, 0, len(summary)+1)
-	for _, line := range summary {
-		lines = append(lines, line.text)
-	}
-	if plan.next != "" {
-		lines = append(lines, "\n"+strings.TrimSuffix(plan.next, "\n"))
-	}
-	printLines(stdout, lines)
 }
 
 // printLines writes lines, each ended by a newline. A failed write to a terminal has nowhere to be

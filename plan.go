@@ -17,27 +17,25 @@ import (
 	"unicode/utf8"
 )
 
-// templateSuffix marks a template file; nextTemplate at the top of a kind is printed after
-// writing instead of written.
-const (
-	templateSuffix = ".tmpl"
-	nextTemplate   = "NEXT.md" + templateSuffix
-)
+// templateSuffix marks a template file.
+const templateSuffix = ".tmpl"
 
 // missingKeyText is how text/template reports a key absent under missingkey=error. It has no typed
 // error for it, so the plan finds the key in the text.
 const missingKeyText = "map has no entry for key "
 
-// plannedFile is one file the run creates: where and with what content.
+// plannedFile is one file the run creates: where, with what content, and which template of which
+// node gives it.
 type plannedFile struct {
-	path    string // output path from the output directory, slash-separated and clean
+	path    string // from the project root, slash-separated and clean
 	content []byte
+	origin  string // the node chain and template, for a refusal of another template giving it too
 }
 
 // plannedUpdate is one existing file the run changes: its content when planned, which the write
 // checks is still there, and its new content.
 type plannedUpdate struct {
-	path     string // output path from the output directory, slash-separated and clean
+	path     string // from the project root, slash-separated and clean
 	original []byte
 	content  []byte
 	mode     fs.FileMode // permissions of the file, kept by the write
@@ -45,58 +43,69 @@ type plannedUpdate struct {
 
 // writePlan is everything a run writes and prints, built before the first write to disk.
 type writePlan struct {
-	files   []plannedFile   // in output path order
-	updates []plannedUpdate // in output path order, each with a changed content
-	next    string          // executed NEXT.md.tmpl, empty without it
+	files   []plannedFile   // in path order
+	updates []plannedUpdate // in path order, each with a changed content
+	top     *node           // the tree, with what each node creates and updates and its next
 }
 
-// buildPlan executes every template of kind and its path with values and checks the results
-// against outputDirectory. Refusals are lines in template path order, NEXT.md.tmpl first; with any
-// of them nothing is to be written.
-func buildPlan(templatesDirectory, kind, outputDirectory string, values map[string]string) (writePlan, []string) {
-	kindDirectory := filepath.Join(templatesDirectory, kind)
-	templatePaths, err := listTemplates(kindDirectory)
+// planner builds the plan of a node tree. Each template sees what the templates before it planned:
+// an insert may go into a file created earlier in the same run.
+type planner struct {
+	root     string // project root on disk
+	files    map[string]*plannedFile
+	updates  map[string]*plannedUpdate
+	refusals []string
+}
+
+// buildPlan plans the tree under top against the project at root. With any refusal nothing is to
+// be written.
+func buildPlan(root string, top *node) (writePlan, []string) {
+	current := &planner{root: root, files: map[string]*plannedFile{}, updates: map[string]*plannedUpdate{}}
+	current.planNode(top)
+
+	plan := writePlan{top: top}
+	for _, filePath := range slices.Sorted(maps.Keys(current.files)) {
+		plan.files = append(plan.files, *current.files[filePath])
+	}
+	plan.updates = finishUpdates(current.updates)
+	return plan, current.refusals
+}
+
+// planNode plans the templates of a node in path order, its next, then its includes in order.
+func (current *planner) planNode(planned *node) {
+	templatePaths, err := listTemplates(planned.kind.directory)
 	if err != nil {
-		return writePlan{}, []string{fmt.Sprintf(msgTemplateUnreadable, kindDirectory, err.Error())}
+		current.refusals = append(current.refusals, planned.refusal(msgTemplatesUnreadable, err.Error()))
+		return
 	}
-	if len(templatePaths) == 0 {
-		return writePlan{}, []string{fmt.Sprintf(msgKindWithoutTemplates, kind, kindDirectory)}
+	if len(templatePaths) == 0 && len(planned.kind.manifest.Include) == 0 {
+		current.refusals = append(current.refusals, planned.refusal(msgKindEmpty, kindsDisplay()+"/"+planned.kind.name))
+		return
 	}
 
-	var plan writePlan
-	var refusals []string
-	next, refusal := planNext(kindDirectory, values)
-	if refusal != "" {
-		refusals = append(refusals, refusal)
+	next, problem := execute("next", "next", planned.kind.manifest.Next, planned.data)
+	if problem != "" {
+		current.refusals = append(current.refusals, planned.refusal("%s", problem))
 	}
-	plan.next = next
+	planned.next = next
 
-	templateByPath := map[string]string{}
-	updateByPath := map[string]*plannedUpdate{}
 	for _, templatePath := range templatePaths {
+		var refusal string
 		if target, anchor, isInsert := insertTemplate(templatePath); isInsert {
-			if refusal := planInsert(kindDirectory, templatePath, target, anchor, outputDirectory, values, updateByPath); refusal != "" {
-				refusals = append(refusals, refusal)
-			}
-			continue
+			refusal = current.planInsert(planned, templatePath, target, anchor)
+		} else {
+			refusal = current.planCreate(planned, templatePath)
 		}
-
-		file, refusal := planFile(kindDirectory, templatePath, outputDirectory, values, templateByPath)
 		if refusal != "" {
-			refusals = append(refusals, refusal)
-			continue
+			current.refusals = append(current.refusals, planned.refusal("%s", refusal))
 		}
-		plan.files = append(plan.files, file)
-		templateByPath[file.path] = templatePath
 	}
-
-	slices.SortFunc(plan.files, func(first, second plannedFile) int { return strings.Compare(first.path, second.path) })
-	plan.updates = finishUpdates(updateByPath)
-	return plan, refusals
+	for _, child := range planned.children {
+		current.planNode(child)
+	}
 }
 
-// listTemplates gives the *.tmpl files under kindDirectory as slash paths from it, in path order,
-// without NEXT.md.tmpl at its top: that one is printed, not written.
+// listTemplates gives the *.tmpl files under kindDirectory as slash paths from it, in path order.
 func listTemplates(kindDirectory string) ([]string, error) {
 	var templatePaths []string
 	err := filepath.WalkDir(kindDirectory, func(filePath string, entry fs.DirEntry, err error) error {
@@ -108,9 +117,7 @@ func listTemplates(kindDirectory string) ([]string, error) {
 		if err != nil {
 			return fmt.Errorf("template path: %w", err)
 		}
-		if relative != nextTemplate {
-			templatePaths = append(templatePaths, filepath.ToSlash(relative))
-		}
+		templatePaths = append(templatePaths, filepath.ToSlash(relative))
 		return nil
 	})
 	if err != nil {
@@ -121,114 +128,123 @@ func listTemplates(kindDirectory string) ([]string, error) {
 	return templatePaths, nil
 }
 
-// planNext gives NEXT.md.tmpl of the kind executed with values, or its refusal line; a kind
-// without it prints nothing.
-func planNext(kindDirectory string, values map[string]string) (string, string) {
-	source, err := os.ReadFile(filepath.Join(kindDirectory, nextTemplate))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", ""
-	}
+// readTemplate gives the text of the template at templatePath of a node, and its executed path
+// from the project root; skip says the path gives no file name, so the template gives no file.
+func (current *planner) readTemplate(planned *node, templatePath, pathTemplate string) (text, filePath string, skip bool, refusal string) {
+	subject := fmt.Sprintf("template %q", templatePath)
+	source, err := os.ReadFile(filepath.Join(planned.kind.directory, filepath.FromSlash(templatePath)))
 	if err != nil {
-		return "", fmt.Sprintf(msgTemplateUnreadable, nextTemplate, err.Error())
+		return "", "", false, fmt.Sprintf(msgTemplateUnreadable, templatePath, err.Error())
 	}
-	return execute(nextTemplate, string(source), values)
+	text, problem := execute(subject, templatePath, string(source), planned.data)
+	if problem != "" {
+		return "", "", false, problem
+	}
+	relative, problem := execute(subject, templatePath, pathTemplate, planned.data)
+	if problem != "" {
+		return "", "", false, problem
+	}
+
+	if relative == "" || strings.HasSuffix(relative, "/") {
+		return "", "", true, ""
+	}
+	if !validOutputPath(relative) {
+		return "", "", false, fmt.Sprintf(msgPathOutside, subject, relative)
+	}
+	return text, path.Join(planned.base, path.Clean(relative)), false, ""
 }
 
-// planFile gives the file of the template at templatePath, or its refusal line: it executes the
-// template and its path with values, then checks the output path and content. templateByPath holds the templates planned before by output path.
-func planFile(kindDirectory, templatePath, outputDirectory string, values, templateByPath map[string]string) (plannedFile, string) {
-	source, err := os.ReadFile(filepath.Join(kindDirectory, filepath.FromSlash(templatePath)))
-	if err != nil {
-		return plannedFile{}, fmt.Sprintf(msgTemplateUnreadable, templatePath, err.Error())
-	}
-	content, refusal := execute(templatePath, string(source), values)
-	if refusal != "" {
-		return plannedFile{}, refusal
-	}
-	outputPath, refusal := execute(templatePath, strings.TrimSuffix(templatePath, templateSuffix), values)
-	if refusal != "" {
-		return plannedFile{}, refusal
+// planCreate plans the file a create template gives, or gives its refusal.
+func (current *planner) planCreate(planned *node, templatePath string) string {
+	subject := fmt.Sprintf("template %q", templatePath)
+	content, filePath, skip, refusal := current.readTemplate(planned, templatePath, strings.TrimSuffix(templatePath, templateSuffix))
+	if skip || refusal != "" {
+		return refusal
 	}
 
-	outputPath, refusal = checkOutputPath(templatePath, outputPath)
-	if refusal != "" {
-		return plannedFile{}, refusal
+	if other, taken := current.files[filePath]; taken {
+		return fmt.Sprintf(msgSamePath, subject, filePath, other.origin)
 	}
-	if other, taken := templateByPath[outputPath]; taken {
-		return plannedFile{}, fmt.Sprintf(msgSamePath, other, templatePath, outputPath)
-	}
-	if _, err := os.Lstat(filepath.Join(outputDirectory, filepath.FromSlash(outputPath))); err == nil {
-		return plannedFile{}, fmt.Sprintf(msgFileExists, outputPath)
+	if _, err := os.Lstat(filepath.Join(current.root, filepath.FromSlash(filePath))); err == nil {
+		return fmt.Sprintf(msgFileExists, subject, filePath)
 	}
 
-	if !strings.HasSuffix(outputPath, ".go") {
-		return plannedFile{path: outputPath, content: []byte(content)}, ""
+	file := &plannedFile{path: filePath, content: []byte(content), origin: planned.chain + " " + subject}
+	if strings.HasSuffix(filePath, ".go") {
+		formatted, err := format.Source(file.content)
+		if err != nil {
+			return fmt.Sprintf(msgInvalidGo, subject, filePath, firstError(err))
+		}
+		file.content = formatted
 	}
-	formatted, err := format.Source([]byte(content))
-	if err != nil {
-		return plannedFile{}, fmt.Sprintf(msgInvalidGo, templatePath, outputPath, firstError(err))
-	}
-	return plannedFile{path: outputPath, content: formatted}, ""
+	current.files[filePath] = file
+	planned.creates = append(planned.creates, filePath)
+	return ""
 }
 
-// execute gives text run as a template named templatePath with values under their lower-case
-// keys, or the refusal line of its failure.
-func execute(templatePath, text string, values map[string]string) (string, string) {
-	parsed, err := template.New(templatePath).Option("missingkey=error").Funcs(template.FuncMap{
-		"words": words,
-		"snake": snake,
-		"Camel": upperCamel,
-		"camel": lowerCamel,
-		"base":  base,
-	}).Parse(text)
-	if err != nil {
-		return "", fmt.Sprintf(msgTemplateParse, templatePath, err.Error())
-	}
+// templateFunctions are the functions every template has.
+var templateFunctions = template.FuncMap{
+	"words": words,
+	"snake": snake,
+	"Camel": upperCamel,
+	"camel": lowerCamel,
+	"base":  base,
+	"join":  strings.Join,
+}
 
-	data := map[string]string{}
-	for key, value := range values {
-		data[strings.ToLower(key)] = value
+// parseTemplate parses text as a template with the functions of stc. Its error is told without
+// the "template: " text/template puts first.
+func parseTemplate(name, text string) (*template.Template, error) {
+	parsed, err := template.New(name).Option("missingkey=error").Funcs(templateFunctions).Parse(text)
+	if err != nil {
+		return nil, errors.New(strings.TrimPrefix(err.Error(), "template: "))
+	}
+	return parsed, nil
+}
+
+// execute gives text run as a template named name with data, or the problem of its failure, told
+// of subject.
+func execute(subject, name, text string, data map[string]any) (string, string) {
+	parsed, err := parseTemplate(name, text)
+	if err != nil {
+		return "", fmt.Sprintf(msgParse, subject, err.Error())
 	}
 	var result strings.Builder
 	if err := parsed.Execute(&result, data); err != nil {
-		return "", executionRefusal(templatePath, err, values)
+		return "", executionProblem(subject, err, data)
 	}
 	return result.String(), ""
 }
 
-// executionRefusal names what a failed template needed: a missing key, the key whose value is not
-// words, or else the error of text/template.
-func executionRefusal(templatePath string, err error, values map[string]string) string {
+// executionProblem names what a failed template needed: a missing key, the parameter whose value
+// is not words, or else the error of text/template.
+func executionProblem(subject string, err error, data map[string]any) string {
 	if _, quotedKey, found := strings.Cut(err.Error(), missingKeyText); found {
 		if key, unquoteErr := strconv.Unquote(quotedKey); unquoteErr == nil {
-			return fmt.Sprintf(msgTemplateNeedsKey, templatePath, strings.ToUpper(key), strings.ToUpper(key))
+			return fmt.Sprintf(msgUsesMissing, subject, key)
 		}
 	}
 
 	if notWords, isNotWords := errors.AsType[notWordsError](err); isNotWords {
-		for _, key := range slices.Sorted(maps.Keys(values)) {
-			if values[key] == notWords.value {
-				return fmt.Sprintf(msgTemplateNotWords, templatePath, key)
+		for _, key := range slices.Sorted(maps.Keys(data)) {
+			if value, isString := data[key].(string); isString && value == notWords.value {
+				return fmt.Sprintf(msgNotWordsIn, subject, key)
 			}
 		}
 	}
-	return fmt.Sprintf(msgTemplateFailed, templatePath, err.Error())
+	return fmt.Sprintf(msgFailed, subject, strings.TrimPrefix(err.Error(), "template: "))
 }
 
-// checkOutputPath gives outputPath cleaned, or the refusal line of a path outside the output
-// directory.
-func checkOutputPath(templatePath, outputPath string) (string, string) {
-	if !validOutputPath(outputPath) {
-		return "", fmt.Sprintf(msgPathOutside, templatePath, outputPath)
-	}
-	return path.Clean(outputPath), ""
-}
-
-// validOutputPath says outputPath is a relative slash path that stays under the output directory,
-// without empty elements, in UTF-8 and without control characters.
+// validOutputPath says outputPath is a relative slash path that stays under where the kind is
+// applied, without empty elements, in UTF-8 and without control characters.
 func validOutputPath(outputPath string) bool {
 	return utf8.ValidString(outputPath) && !hasControl(outputPath) &&
 		!slices.Contains(strings.Split(outputPath, "/"), "") && filepath.IsLocal(filepath.FromSlash(outputPath))
+}
+
+// hasControl says text has a character from U+0000 to U+001F or U+007F.
+func hasControl(text string) bool {
+	return strings.ContainsFunc(text, func(char rune) bool { return char < ' ' || char == '\x7f' })
 }
 
 // firstError gives the first of the errors go/format found.

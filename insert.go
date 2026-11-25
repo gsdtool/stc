@@ -15,9 +15,9 @@ import (
 	"strings"
 )
 
-// An insert template is named <file>@<anchor>.tmpl. Its text goes into the existing <file> just
-// above the one line that has the marker stc:<anchor>, so the marker stays below everything
-// inserted at it and the next insert lands after the last one.
+// An insert template is named <file>@<anchor>.tmpl. Its text goes into <file> just above the one
+// line that has the marker stc:<anchor>, so the marker stays below everything inserted at it and
+// the next insert lands after the last one.
 const (
 	anchorSeparator = "@"
 	markerPrefix    = "stc:"
@@ -44,84 +44,92 @@ func markerPattern(anchor string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)(?:^|[^A-Za-z0-9_-])` + regexp.QuoteMeta(markerPrefix+anchor) + `(?:[^A-Za-z0-9_-]|$)`)
 }
 
-// planInsert executes the insert template at templatePath and its target path with values, and
-// inserts the text into the content of the target planned so far, reading the file the first time
-// a template names it. It gives the refusal line of the template, or "".
-func planInsert(kindDirectory, templatePath, target, anchor, outputDirectory string, values map[string]string, updateByPath map[string]*plannedUpdate) string {
-	source, err := os.ReadFile(filepath.Join(kindDirectory, filepath.FromSlash(templatePath)))
-	if err != nil {
-		return fmt.Sprintf(msgTemplateUnreadable, templatePath, err.Error())
-	}
-	text, refusal := execute(templatePath, string(source), values)
-	if refusal != "" {
-		return refusal
-	}
-	outputPath, refusal := execute(templatePath, target, values)
-	if refusal != "" {
-		return refusal
-	}
-	outputPath, refusal = checkOutputPath(templatePath, outputPath)
-	if refusal != "" {
+// planInsert inserts the text of an insert template into its target as planned so far: a file
+// created earlier in the run, a file updated earlier in the run, or else the file on disk. It
+// gives the refusal of the template, or "".
+func (current *planner) planInsert(planned *node, templatePath, target, anchor string) string {
+	subject := fmt.Sprintf("template %q", templatePath)
+	text, filePath, skip, refusal := current.readTemplate(planned, templatePath, target)
+	if skip || refusal != "" {
 		return refusal
 	}
 
-	update, known := updateByPath[outputPath]
-	if !known {
-		update, refusal = readTarget(templatePath, outputDirectory, outputPath)
+	created, isCreated := current.files[filePath]
+	update, isUpdated := current.updates[filePath]
+	var content []byte
+	switch {
+	case isCreated:
+		content = created.content
+	case isUpdated:
+		content = update.content
+	default:
+		update, refusal = current.readTarget(subject, filePath)
 		if refusal != "" {
 			return refusal
 		}
-		updateByPath[outputPath] = update
+		current.updates[filePath] = update
+		content = update.content
 	}
 	if strings.TrimSpace(text) == "" {
 		// A template may give nothing, as with {{if}}: there is nothing to insert.
 		return ""
 	}
 
-	content, refusal := insertAtMarker(update, templatePath, anchor, text)
+	inserted, refusal := insertAtMarker(content, filePath, subject, anchor, text)
 	if refusal != "" {
 		return refusal
 	}
-	if strings.HasSuffix(outputPath, ".go") {
-		if _, err := format.Source(content); err != nil {
-			return fmt.Sprintf(msgInvalidGo, templatePath, outputPath, firstError(err))
+	if strings.HasSuffix(filePath, ".go") {
+		formatted, err := format.Source(inserted)
+		if err != nil {
+			return fmt.Sprintf(msgInvalidGo, subject, filePath, firstError(err))
+		}
+		if isCreated {
+			// A file stc creates is in go/format form, and stays in it.
+			inserted = formatted
 		}
 	}
-	update.content = content
+	if isCreated {
+		created.content = inserted
+	} else {
+		update.content = inserted
+	}
+	if !slices.Contains(planned.updates, filePath) {
+		planned.updates = append(planned.updates, filePath)
+	}
 	return ""
 }
 
 // readTarget reads the existing regular file an insert template names.
-func readTarget(templatePath, outputDirectory, outputPath string) (*plannedUpdate, string) {
-	fullPath := filepath.Join(outputDirectory, filepath.FromSlash(outputPath))
+func (current *planner) readTarget(subject, filePath string) (*plannedUpdate, string) {
+	fullPath := filepath.Join(current.root, filepath.FromSlash(filePath))
 	info, err := os.Lstat(fullPath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Sprintf(msgTargetMissing, templatePath, outputPath)
+		return nil, fmt.Sprintf(msgTargetMissing, subject, filePath)
 	case err != nil:
-		return nil, fmt.Sprintf(msgTargetUnreadable, templatePath, outputPath, err.Error())
+		return nil, fmt.Sprintf(msgTargetUnreadable, subject, filePath, err.Error())
 	case !info.Mode().IsRegular():
-		return nil, fmt.Sprintf(msgTargetNotFile, templatePath, outputPath)
+		return nil, fmt.Sprintf(msgTargetNotFile, subject, filePath)
 	}
 
 	original, err := os.ReadFile(fullPath)
 	if err != nil {
-		return nil, fmt.Sprintf(msgTargetUnreadable, templatePath, outputPath, err.Error())
+		return nil, fmt.Sprintf(msgTargetUnreadable, subject, filePath, err.Error())
 	}
-	return &plannedUpdate{path: outputPath, original: original, content: original, mode: info.Mode().Perm()}, ""
+	return &plannedUpdate{path: filePath, original: original, content: original, mode: info.Mode().Perm()}, ""
 }
 
-// insertAtMarker gives the planned content of update with text inserted above the marker line of
-// anchor. Every line of text that is not blank gets the indentation of the marker line, and the
-// lines end as the marker line does, so text in a nested block or a CRLF file fits in.
-func insertAtMarker(update *plannedUpdate, templatePath, anchor, text string) ([]byte, string) {
+// insertAtMarker gives content with text inserted above the marker line of anchor. Every line of
+// text that is not blank gets the indentation of the marker line, and the lines end as the marker
+// line does, so text in a nested block or a CRLF file fits in.
+func insertAtMarker(content []byte, filePath, subject, anchor, text string) ([]byte, string) {
 	marker := markerPattern(anchor)
 	if marker.MatchString(text) {
-		return nil, fmt.Sprintf(msgMarkerInText, templatePath, anchor)
+		return nil, fmt.Sprintf(msgMarkerInText, subject, anchor)
 	}
 
-	content := string(update.content)
-	lines := strings.SplitAfter(content, "\n")
+	lines := strings.SplitAfter(string(content), "\n")
 	var markerLines []int
 	for index, line := range lines {
 		if marker.MatchString(line) {
@@ -130,10 +138,10 @@ func insertAtMarker(update *plannedUpdate, templatePath, anchor, text string) ([
 	}
 	switch len(markerLines) {
 	case 0:
-		return nil, fmt.Sprintf(msgNoMarker, templatePath, anchor, update.path, anchor)
+		return nil, fmt.Sprintf(msgNoMarker, subject, anchor, filePath, anchor)
 	case 1:
 	default:
-		return nil, fmt.Sprintf(msgManyMarkers, templatePath, anchor, update.path, len(markerLines))
+		return nil, fmt.Sprintf(msgManyMarkers, subject, anchor, filePath, len(markerLines))
 	}
 
 	markerLine := lines[markerLines[0]]
@@ -143,8 +151,8 @@ func insertAtMarker(update *plannedUpdate, templatePath, anchor, text string) ([
 		lineEnd = "\r\n"
 	}
 	block := textBlock(text, indentation, lineEnd)
-	if strings.HasPrefix(content, block) || strings.Contains(content, "\n"+block) {
-		return nil, fmt.Sprintf(msgAlreadyInserted, update.path, templatePath)
+	if strings.HasPrefix(string(content), block) || strings.Contains(string(content), "\n"+block) {
+		return nil, fmt.Sprintf(msgAlreadyInserted, filePath, subject)
 	}
 
 	var result strings.Builder
@@ -171,16 +179,16 @@ func textBlock(text, indentation, lineEnd string) string {
 	return block.String()
 }
 
-// finishUpdates gives the updates that change their file, in output path order. A Go file that
-// was in go/format form stays in it; one that was not is left as written, apart from the insert.
+// finishUpdates gives the updates that change their file, in path order. A Go file that was in
+// go/format form stays in it; one that was not is left as written, apart from the insert.
 func finishUpdates(updateByPath map[string]*plannedUpdate) []plannedUpdate {
 	var updates []plannedUpdate
-	for _, outputPath := range slices.Sorted(maps.Keys(updateByPath)) {
-		update := *updateByPath[outputPath]
+	for _, filePath := range slices.Sorted(maps.Keys(updateByPath)) {
+		update := *updateByPath[filePath]
 		if bytes.Equal(update.content, update.original) {
 			continue
 		}
-		if strings.HasSuffix(outputPath, ".go") {
+		if strings.HasSuffix(filePath, ".go") {
 			if formattedOriginal, err := format.Source(update.original); err == nil && bytes.Equal(formattedOriginal, update.original) {
 				if formatted, err := format.Source(update.content); err == nil {
 					update.content = formatted

@@ -7,9 +7,9 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
-	"testing/fstest"
 )
 
 // Words split at _ and -, at a lower-case letter or digit
@@ -49,16 +49,16 @@ func TestStc_Run_NameForm_GivesWordsOfValue(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, fstest.MapFS{"k/out.txt.tmpl": templateFile("{{" + testCase.form + " .name}}")})
+			fixture := newFixture(test, kindK(nameParam, map[string]string{"out.txt.tmpl": "{{" + testCase.form + " .name}}"}))
 
 			// Act
-			result := fixture.run("-templates", "t", "-out", "o", "KIND=k", "NAME="+testCase.value)
+			result := fixture.run("new", "k", "name="+testCase.value)
 
 			// Assert
 			if result.code != 0 {
 				test.Fatalf("exit code %d, stderr %q", result.code, result.stderr)
 			}
-			if got := fixture.read("o/out.txt"); got != testCase.want {
+			if got := fixture.read("out.txt"); got != testCase.want {
 				test.Errorf("%s %q = %q, want %q", testCase.form, testCase.value, got, testCase.want)
 			}
 		})
@@ -83,16 +83,17 @@ func TestStc_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, fstest.MapFS{"k/out.txt.tmpl": templateFile("{{" + testCase.form + " .name}}")})
+			fixture := newFixture(test, kindK(nameParam, map[string]string{"out.txt.tmpl": "{{" + testCase.form + " .name}}"}))
+			before := fixture.snapshot()
 
 			// Act
-			result := fixture.run("-templates", "t", "-out", "o", "KIND=k", "NAME="+testCase.value)
+			result := fixture.run("new", "k", "name="+testCase.value)
 
 			// Assert
 			if result.code != 1 {
 				test.Errorf("exit code %d, want 1; stderr %q", result.code, result.stderr)
 			}
-			fixture.assertNothingWritten()
+			fixture.assertUnchanged(before)
 		})
 	}
 }
@@ -102,22 +103,21 @@ func TestStc_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 func TestStc_Run_AcceptedValue_FormsAgreeWithSnake(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, fstest.MapFS{"k/out.txt.tmpl": templateFile(
-		"{{snake .name}} {{Camel .name}} {{camel .name}} {{words .name}}|" +
-			"{{snake (snake .name)}} {{Camel (snake .name)}} {{camel (snake .name)}} {{words (snake .name)}}")})
+	fixture := newFixture(test, kindK(nameParam, map[string]string{"out.txt.tmpl": "{{snake .name}} {{Camel .name}} {{camel .name}} {{words .name}}|" +
+		"{{snake (snake .name)}} {{Camel (snake .name)}} {{camel (snake .name)}} {{words (snake .name)}}"}))
 	random := rand.New(rand.NewPCG(1, 2))
 	const alphabet = "aBc1_-xYZ"
 	accepted := 0
 
-	for range 100 {
+	for run := range 100 {
 		value := make([]byte, 1+random.IntN(8))
 		for index := range value {
 			value[index] = alphabet[random.IntN(len(alphabet))]
 		}
-		output := test.TempDir()
+		output := filepath.Join(fixture.root, "r"+strconv.Itoa(run))
 
 		// Act
-		result := fixture.run("-templates", "t", "-out", output, "KIND=k", "NAME="+string(value))
+		result := fixture.run("new", "k", "-at", output, "name="+string(value))
 
 		// Assert
 		if result.code == 1 {

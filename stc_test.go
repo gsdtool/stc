@@ -1,34 +1,48 @@
 package main_test
 
 // Tests of what stc does as README.md describes it: stc is run as a built program, because its
-// package is main; a run gets templates in t/ and writes to o/ of its own directory.
+// package is main, in a project directory of its own with the kinds of the test in .stc/.
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
 
-const usageLine = `usage: stc -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
+// stcBinary is stc built once for all tests.
+var stcBinary string
 
-Creates the files of one kind from templates and inserts text into existing files at
-stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
+func TestMain(main *testing.M) {
+	directory, err := os.MkdirTemp("", "stc-test-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	stcBinary = filepath.Join(directory, "stc")
+	if runtime.GOOS == "windows" {
+		stcBinary += ".exe"
+	}
+	if output, err := exec.Command("go", "build", "-o", stcBinary, ".").CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "build stc: %v\n%s", err, output)
+		os.Exit(1)
+	}
+	code := main.Run()
+	_ = os.RemoveAll(directory)
+	os.Exit(code)
+}
 
-  -templates <dir>  templates directory, one subdirectory per kind
-  -out <dir>        directory the output paths start from (default ".")
-  -version          print the version and exit
-`
-
-// fixture is a built stc and the directory its runs start in: templates in t/, output in o/.
+// fixture is a project directory for runs of stc.
 type fixture struct {
 	test *testing.T
-	stc  string
 	root string
 }
 
@@ -39,33 +53,27 @@ type outcome struct {
 	code   int
 }
 
-// newFixture builds stc and puts templates, one directory per kind, in t/ next to an empty o/.
-func newFixture(test *testing.T, templates fs.FS) fixture {
+// newFixture puts files, .stc/ among them, in a new project directory.
+func newFixture(test *testing.T, files fs.FS) fixture {
 	test.Helper()
-	stc := filepath.Join(test.TempDir(), "stc")
-	if runtime.GOOS == "windows" {
-		stc += ".exe"
-	}
-	build := exec.CommandContext(test.Context(), "go", "build", "-o", stc, ".")
-	if output, err := build.CombinedOutput(); err != nil {
-		test.Fatalf("build stc: %v\n%s", err, output)
-	}
-
 	root := test.TempDir()
-	if err := os.CopyFS(filepath.Join(root, "t"), templates); err != nil {
+	if err := os.CopyFS(root, files); err != nil {
 		test.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(root, "o"), 0o755); err != nil {
-		test.Fatal(err)
-	}
-	return fixture{test: test, stc: stc, root: root}
+	return fixture{test: test, root: root}
 }
 
-// run runs stc with args in the fixture directory.
+// run runs stc with args in the project root.
 func (fixture fixture) run(args ...string) outcome {
 	fixture.test.Helper()
-	command := exec.CommandContext(fixture.test.Context(), fixture.stc, args...)
-	command.Dir = fixture.root
+	return fixture.runIn(".", args...)
+}
+
+// runIn runs stc with args in the directory at slash path under the project root.
+func (fixture fixture) runIn(directory string, args ...string) outcome {
+	fixture.test.Helper()
+	command := exec.CommandContext(fixture.test.Context(), stcBinary, args...)
+	command.Dir = filepath.Join(fixture.root, filepath.FromSlash(directory))
 	var stdout, stderr strings.Builder
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
@@ -75,7 +83,7 @@ func (fixture fixture) run(args ...string) outcome {
 	return outcome{stdout: stdout.String(), stderr: stderr.String(), code: command.ProcessState.ExitCode()}
 }
 
-// read gives the content of the file at slash path under the fixture directory, "" when it is absent.
+// read gives the content of the file at slash path under the project root, "" when it is absent.
 func (fixture fixture) read(slashPath string) string {
 	fixture.test.Helper()
 	content, err := os.ReadFile(filepath.Join(fixture.root, filepath.FromSlash(slashPath)))
@@ -88,15 +96,66 @@ func (fixture fixture) read(slashPath string) string {
 	return string(content)
 }
 
-// assertNothingWritten fails the test when o/ is not empty.
-func (fixture fixture) assertNothingWritten() {
+// write puts content into the file at slash path under the project root, creating its directories.
+func (fixture fixture) write(slashPath, content string) {
 	fixture.test.Helper()
-	entries, err := os.ReadDir(filepath.Join(fixture.root, "o"))
+	fullPath := filepath.Join(fixture.root, filepath.FromSlash(slashPath))
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+		fixture.test.Fatal(err)
+	}
+	if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil {
+		fixture.test.Fatal(err)
+	}
+}
+
+// snapshot gives every file and directory of the project outside .stc/, with the files' content.
+func (fixture fixture) snapshot() map[string]string {
+	fixture.test.Helper()
+	entries := map[string]string{}
+	err := filepath.WalkDir(fixture.root, func(fullPath string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(fixture.root, fullPath)
+		if err != nil || relative == "." {
+			return err
+		}
+		relative = filepath.ToSlash(relative)
+		switch {
+		case relative == ".stc":
+			return fs.SkipDir
+		case entry.IsDir():
+			entries[relative+"/"] = ""
+		default:
+			content, err := os.ReadFile(fullPath)
+			if err != nil {
+				return err
+			}
+			entries[relative] = string(content)
+		}
+		return nil
+	})
 	if err != nil {
 		fixture.test.Fatal(err)
 	}
-	for _, entry := range entries {
-		fixture.test.Errorf("o/%s is written", entry.Name())
+	return entries
+}
+
+// assertUnchanged fails the test when the project outside .stc/ is not as before.
+func (fixture fixture) assertUnchanged(before map[string]string) {
+	fixture.test.Helper()
+	after := fixture.snapshot()
+	for _, entry := range slices.Sorted(maps.Keys(after)) {
+		if content, existed := before[entry]; !existed {
+			fixture.test.Errorf("%s is written", entry)
+		} else if content != after[entry] {
+			fixture.test.Errorf("%s is changed: %q, was %q", entry, after[entry], content)
+		}
+	}
+	for _, entry := range slices.Sorted(maps.Keys(before)) {
+		if _, exists := after[entry]; !exists {
+			fixture.test.Errorf("%s is removed", entry)
+		}
 	}
 }
 
@@ -105,67 +164,97 @@ func templateFile(text string) *fstest.MapFile {
 	return &fstest.MapFile{Data: []byte(text)}
 }
 
-// Success: a line per file in output path order, an empty
-// line, the executed NEXT.md.tmpl; -out is the current directory by default; an existing directory
-// is kept; Go output is go/format output.
-func TestStc_Run_Kind_CreatesFilesAndPrintsNext(test *testing.T) {
+// kindK gives a project with the one kind k: its kind.yaml and its templates by path.
+func kindK(manifest string, templates map[string]string) fstest.MapFS {
+	return withKind(fstest.MapFS{}, "k", manifest, templates)
+}
+
+// withKind adds the kind name with its kind.yaml and templates to files and gives files.
+func withKind(files fstest.MapFS, name, manifest string, templates map[string]string) fstest.MapFS {
+	files[".stc/kinds/"+name+"/kind.yaml"] = templateFile(manifest)
+	for templatePath, text := range templates {
+		files[".stc/kinds/"+name+"/"+templatePath] = templateFile(text)
+	}
+	return files
+}
+
+// nameParam is kind.yaml with one required parameter, name.
+const nameParam = "params:\n  name: {}\n"
+
+// Success: a line per file in path order, then each next text under its kind; a parameter is
+// {{.<name>}} and a project value {{.project.<key>}}; a directory that exists is kept; Go output is
+// in go/format form.
+func TestStc_New_Kind_CreatesFilesAndPrintsNext(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, fstest.MapFS{
-		"k/internal/{{snake .module}}/{{snake .name}}.go.tmpl": templateFile("package {{snake .module}}\nvar  x=1\n"),
-		"k/{{.module}}.txt.tmpl":                               templateFile("{{.name}}"),
-		"k/NEXT.md.tmpl":                                       templateFile("Вписать {{Camel .name}}.\n"),
+	files := kindK("params:\n  module: {}\n  name: {}\nnext: |\n  Register {{Camel .name}}.\n", map[string]string{
+		"internal/{{snake .module}}/{{snake .name}}.go.tmpl": "package {{snake .module}}\nvar  x={{printf \"%q\" .project.org}}\n",
+		"{{.module}}.txt.tmpl":                               "{{.name}}",
 	})
-	if err := os.Mkdir(filepath.Join(fixture.root, "internal"), 0o755); err != nil {
-		test.Fatal(err)
-	}
+	files[".stc/config.yaml"] = templateFile("values:\n  org: acme\n")
+	fixture := newFixture(test, files)
+	fixture.write("internal/keep.txt", "mine")
 
 	// Act
-	result := fixture.run("-templates", "t", "KIND=k", "MODULE=human_interaction", "NAME=open_appeal")
+	result := fixture.run("new", "k", "module=human_interaction", "name=OpenAppeal")
 
 	// Assert
-	want := outcome{stdout: "created human_interaction.txt\ncreated internal/human_interaction/open_appeal.go\n\nВписать OpenAppeal.\n"}
+	want := outcome{stdout: "created human_interaction.txt\ncreated internal/human_interaction/open_appeal.go\n\nk:\n  Register OpenAppeal.\n"}
 	if result != want {
 		test.Errorf("run = %+v, want %+v", result, want)
 	}
-	if got := fixture.read("human_interaction.txt"); got != "open_appeal" {
-		test.Errorf("human_interaction.txt = %q, want %q", got, "open_appeal")
+	if got := fixture.read("human_interaction.txt"); got != "OpenAppeal" {
+		test.Errorf("human_interaction.txt = %q, want %q", got, "OpenAppeal")
 	}
-	if got, want := fixture.read("internal/human_interaction/open_appeal.go"), "package human_interaction\n\nvar x = 1\n"; got != want {
+	if got, want := fixture.read("internal/human_interaction/open_appeal.go"), "package human_interaction\n\nvar x = \"acme\"\n"; got != want {
 		test.Errorf("open_appeal.go = %q, want %q", got, want)
 	}
-	if got := fixture.read("NEXT.md"); got != "" {
-		test.Errorf("NEXT.md is written: %q", got)
+}
+
+// stc finds the project from any directory under it, and paths are from the project root wherever
+// stc runs; -at, from the current directory, applies the kind elsewhere in the project.
+func TestStc_New_FromSubdirectory_WritesFromProjectRoot(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, kindK(nameParam, map[string]string{"{{.name}}.txt.tmpl": "a"}))
+	fixture.write("deep/er/keep.txt", "mine")
+
+	// Act
+	fromRoot := fixture.runIn("deep/er", "new", "k", "name=a")
+	atHere := fixture.runIn("deep/er", "new", "k", "-at", ".", "name=b")
+	atRelative := fixture.runIn("deep", "new", "k", "name=c", "-at", "er/new")
+
+	// Assert
+	for _, check := range []struct {
+		result outcome
+		want   string
+	}{{fromRoot, "created a.txt\n"}, {atHere, "created deep/er/b.txt\n"}, {atRelative, "created deep/er/new/c.txt\n"}} {
+		if want := (outcome{stdout: check.want}); check.result != want {
+			test.Errorf("run = %+v, want %+v", check.result, want)
+		}
 	}
 }
 
-// -h prints the usage to stdout and exits 0.
-func TestStc_Run_Help_PrintsUsageAndExitsZero(test *testing.T) {
+// help prints the usage to stdout and exits 0, as -h does.
+func TestStc_Help_PrintsUsageAndExitsZero(test *testing.T) {
 	test.Parallel()
-	// Arrange
-	fixture := newFixture(test, fstest.MapFS{"k/a.txt.tmpl": templateFile("a")})
-
-	// Act
-	result := fixture.run("-h")
-
-	// Assert
-	if want := (outcome{stdout: usageLine}); result != want {
-		test.Errorf("run = %+v, want %+v", result, want)
+	fixture := newFixture(test, fstest.MapFS{})
+	for _, args := range [][]string{{"help"}, {"-h"}, {"new", "-h"}} {
+		result := fixture.run(args...)
+		if !strings.HasPrefix(result.stdout, "usage: stc <command> [arguments]\n") || result.stderr != "" || result.code != 0 {
+			test.Errorf("stc %v = %+v, want the usage on stdout and exit code 0", args, result)
+		}
 	}
 }
 
-// -version prints the version to stdout and exits 0, whatever else is given.
-func TestStc_Run_Version_PrintsVersionAndExitsZero(test *testing.T) {
+// version prints the version to stdout and exits 0, outside any project too.
+func TestStc_Version_PrintsVersionAndExitsZero(test *testing.T) {
 	test.Parallel()
-	// Arrange
-	fixture := newFixture(test, fstest.MapFS{"k/a.txt.tmpl": templateFile("a")})
-
-	// Act
-	result := fixture.run("-version", "KIND=none")
-
-	// Assert
-	if !strings.HasPrefix(result.stdout, "stc ") || strings.Count(result.stdout, "\n") != 1 || result.stderr != "" || result.code != 0 {
-		test.Errorf("run = %+v, want one line \"stc <version>\" and exit code 0", result)
+	fixture := newFixture(test, fstest.MapFS{})
+	for _, args := range [][]string{{"version"}, {"-version"}} {
+		result := fixture.run(args...)
+		if !strings.HasPrefix(result.stdout, "stc ") || strings.Count(result.stdout, "\n") != 1 || result.stderr != "" || result.code != 0 {
+			test.Errorf("stc %v = %+v, want one line \"stc <version>\" and exit code 0", args, result)
+		}
 	}
-	fixture.assertNothingWritten()
 }

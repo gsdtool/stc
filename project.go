@@ -1,0 +1,418 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// The files of a project: .stc/ holds config.yaml and one directory per kind in kinds/, each with
+// its kind.yaml.
+const (
+	projectDirectory = ".stc"
+	configFile       = "config.yaml"
+	kindsDirectory   = "kinds"
+	manifestFile     = "kind.yaml"
+)
+
+// Parameter types of kind.yaml.
+const (
+	typeString = "string"
+	typeWords  = "words"
+	typeList   = "list"
+	typeBool   = "bool"
+)
+
+// keyPattern is the grammar of a key, the same on the command line, in kind.yaml and in config.yaml.
+var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// reservedKeys are names templates already have: the project values, and the item of an each.
+var reservedKeys = []string{"project", "item", "index"}
+
+// project is the directory with .stc/ that a run works in, with its configuration.
+type project struct {
+	root   string            // directory on disk that holds .stc/
+	values map[string]string // values of config.yaml, {{.project.<key>}} in templates
+	kinds  map[string]*kind  // kinds loaded so far, by name
+}
+
+// findProject gives the nearest directory from directory up that has .stc/, or "".
+func findProject(directory string) string {
+	for {
+		if info, err := os.Stat(filepath.Join(directory, projectDirectory)); err == nil && info.IsDir() {
+			return directory
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return ""
+		}
+		directory = parent
+	}
+}
+
+// configDocument is config.yaml.
+type configDocument struct {
+	Values map[string]string `yaml:"values"`
+}
+
+// openProject finds the project from the current directory and reads its config.yaml.
+func openProject() (*project, []string) {
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		return nil, []string{fmt.Sprintf(msgNoWorkingDirectory, err.Error())}
+	}
+	root := findProject(workingDirectory)
+	if root == "" {
+		return nil, []string{fmt.Sprintf(msgNoProject, workingDirectory)}
+	}
+
+	current := &project{root: root, values: map[string]string{}, kinds: map[string]*kind{}}
+	source, err := os.ReadFile(filepath.Join(root, projectDirectory, configFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return current, nil
+	}
+	displayPath := projectDirectory + "/" + configFile
+	if err != nil {
+		return nil, []string{fmt.Sprintf(msgFileUnreadable, displayPath, err.Error())}
+	}
+	var config configDocument
+	if refusal := decodeStrict(displayPath, source, &config); refusal != "" {
+		return nil, []string{refusal}
+	}
+
+	var refusals []string
+	for _, key := range slices.Sorted(maps.Keys(config.Values)) {
+		if !keyPattern.MatchString(key) {
+			refusals = append(refusals, fmt.Sprintf(msgConfigKeyInvalid, displayPath, key))
+			continue
+		}
+		current.values[key] = config.Values[key]
+	}
+	return current, refusals
+}
+
+// kindNames gives the names of the kinds of the project in name order: the directories in
+// .stc/kinds/ that have a kind.yaml.
+func (current *project) kindNames() []string {
+	entries, err := os.ReadDir(filepath.Join(current.root, projectDirectory, kindsDirectory))
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, entry := range entries {
+		if _, err := os.Stat(filepath.Join(current.root, projectDirectory, kindsDirectory, entry.Name(), manifestFile)); entry.IsDir() && err == nil {
+			names = append(names, entry.Name())
+		}
+	}
+	return names
+}
+
+// kindsDisplay is the kinds directory as refusals name it.
+func kindsDisplay() string {
+	return projectDirectory + "/" + kindsDirectory
+}
+
+// unknownKind gives the refusal line of a kind that is not in the project.
+func (current *project) unknownKind(name string) string {
+	names := current.kindNames()
+	if len(names) == 0 {
+		return fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())
+	}
+	return fmt.Sprintf(msgUnknownKind, name, strings.Join(names, ", "))
+}
+
+// kind is a loaded kind.yaml with the directory of its templates.
+type kind struct {
+	name        string
+	directory   string // on disk
+	displayPath string // of kind.yaml, as refusals name it
+	manifest    manifest
+	paramOrder  []string // parameter names in the order kind.yaml declares them
+	lines       *yaml.Node
+}
+
+// manifest is kind.yaml.
+type manifest struct {
+	Description string               `yaml:"description"`
+	Params      map[string]paramSpec `yaml:"params"`
+	Include     []includeSpec        `yaml:"include"`
+	Next        string               `yaml:"next"`
+	Examples    []map[string]string  `yaml:"examples"`
+}
+
+// paramSpec is one parameter of kind.yaml.
+type paramSpec struct {
+	Help    string   `yaml:"help"`
+	Type    string   `yaml:"type"`
+	Choices []string `yaml:"choices"`
+	Default *string  `yaml:"default"`
+}
+
+// includeSpec is one include of kind.yaml.
+type includeSpec struct {
+	Kind string            `json:"kind"           yaml:"kind"`
+	At   string            `json:"at,omitempty"   yaml:"at"`
+	Each string            `json:"each,omitempty" yaml:"each"`
+	If   string            `json:"if,omitempty"   yaml:"if"`
+	With map[string]string `json:"with,omitempty" yaml:"with"`
+}
+
+// paramType gives the type of a parameter, string when kind.yaml gives none.
+func (spec paramSpec) paramType() string {
+	if spec.Type == "" {
+		return typeString
+	}
+	return spec.Type
+}
+
+// loadKind gives the kind named name, reading and checking its kind.yaml the first time.
+func (current *project) loadKind(name string) (*kind, []string) {
+	if loaded, found := current.kinds[name]; found {
+		return loaded, nil
+	}
+	if !filepath.IsLocal(name) || strings.ContainsAny(name, `/\`) {
+		return nil, []string{current.unknownKind(name)}
+	}
+	directory := filepath.Join(current.root, projectDirectory, kindsDirectory, name)
+	displayPath := kindsDisplay() + "/" + name + "/" + manifestFile
+	source, err := os.ReadFile(filepath.Join(directory, manifestFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		if info, statErr := os.Stat(directory); statErr == nil && info.IsDir() {
+			return nil, []string{fmt.Sprintf(msgKindWithoutManifest, name, displayPath)}
+		}
+		return nil, []string{current.unknownKind(name)}
+	}
+	if err != nil {
+		return nil, []string{fmt.Sprintf(msgFileUnreadable, displayPath, err.Error())}
+	}
+
+	loaded := &kind{name: name, directory: directory, displayPath: displayPath}
+	if refusal := decodeStrict(displayPath, source, &loaded.manifest); refusal != "" {
+		return nil, []string{refusal}
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(source, &document); err == nil && len(document.Content) > 0 {
+		loaded.lines = document.Content[0]
+	}
+	loaded.paramOrder = loaded.keysInOrder("params")
+	if refusals := loaded.validate(); len(refusals) > 0 {
+		return nil, refusals
+	}
+	current.kinds[name] = loaded
+	return loaded, nil
+}
+
+// keysInOrder gives the keys of the mapping at field of kind.yaml in the order they are written.
+func (loaded *kind) keysInOrder(field string) []string {
+	mapping := loaded.node(field)
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return slices.Sorted(maps.Keys(loaded.manifest.Params))
+	}
+	var keys []string
+	for index := 0; index+1 < len(mapping.Content); index += 2 {
+		keys = append(keys, mapping.Content[index].Value)
+	}
+	return keys
+}
+
+// node gives the node of kind.yaml at the path of mapping keys and sequence indexes, or nil.
+func (loaded *kind) node(path ...any) *yaml.Node {
+	current := loaded.lines
+	for _, step := range path {
+		if current == nil {
+			return nil
+		}
+		switch step := step.(type) {
+		case string:
+			var next *yaml.Node
+			if current.Kind == yaml.MappingNode {
+				for index := 0; index+1 < len(current.Content); index += 2 {
+					if current.Content[index].Value == step {
+						next = current.Content[index+1]
+					}
+				}
+			}
+			current = next
+		case int:
+			if current.Kind != yaml.SequenceNode || step >= len(current.Content) {
+				return nil
+			}
+			current = current.Content[step]
+		}
+	}
+	return current
+}
+
+// at gives the position "path:line" of the node at path, or the path alone when it has none.
+func (loaded *kind) at(path ...any) string {
+	if found := loaded.node(path...); found != nil {
+		return fmt.Sprintf("%s:%d", loaded.displayPath, found.Line)
+	}
+	return loaded.displayPath
+}
+
+// validate checks what kind.yaml declares, before any value is given.
+func (loaded *kind) validate() []string {
+	var refusals []string
+	for _, name := range loaded.paramOrder {
+		spec := loaded.manifest.Params[name]
+		position := loaded.at("params", name)
+		switch {
+		case !keyPattern.MatchString(name):
+			refusals = append(refusals, fmt.Sprintf(msgParamNameInvalid, position, name))
+			continue
+		case slices.Contains(reservedKeys, name):
+			refusals = append(refusals, fmt.Sprintf(msgParamNameReserved, position, name, strings.Join(reservedKeys, ", ")))
+			continue
+		case name == exampleAtKey:
+			refusals = append(refusals, fmt.Sprintf(msgParamNameAt, position))
+			continue
+		}
+		paramType := spec.paramType()
+		if !slices.Contains([]string{typeString, typeWords, typeList, typeBool}, paramType) {
+			refusals = append(refusals, fmt.Sprintf(msgParamTypeUnknown, loaded.at("params", name, "type"), name, spec.Type))
+			continue
+		}
+		if len(spec.Choices) > 0 && (paramType == typeList || paramType == typeBool) {
+			refusals = append(refusals, fmt.Sprintf(msgChoicesForType, loaded.at("params", name, "choices"), name, paramType))
+			continue
+		}
+		for _, choice := range spec.Choices {
+			if problem := checkValue(spec, choice, false); problem != "" {
+				refusals = append(refusals, fmt.Sprintf(msgChoiceInvalid, loaded.at("params", name, "choices"), name, choice, problem))
+			}
+		}
+		if spec.Default != nil {
+			if problem := checkValue(spec, *spec.Default, true); problem != "" {
+				refusals = append(refusals, fmt.Sprintf(msgDefaultInvalid, loaded.at("params", name, "default"), name, problem))
+			}
+		}
+	}
+
+	for index, include := range loaded.manifest.Include {
+		position := loaded.at("include", index)
+		if include.Kind == "" {
+			refusals = append(refusals, fmt.Sprintf(msgIncludeWithoutKind, position))
+		}
+		if include.Each != "" {
+			if spec, declared := loaded.manifest.Params[include.Each]; !declared || spec.paramType() != typeList {
+				refusals = append(refusals, fmt.Sprintf(msgEachNotList, loaded.at("include", index, "each"), include.Each))
+			}
+		}
+		for _, field := range []struct{ name, text string }{{"at", include.At}, {"if", include.If}} {
+			if _, err := parseTemplate(field.name, field.text); err != nil {
+				refusals = append(refusals, fmt.Sprintf(msgFieldParse, loaded.at("include", index, field.name), field.name, err.Error()))
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(include.With)) {
+			if !keyPattern.MatchString(key) {
+				refusals = append(refusals, fmt.Sprintf(msgWithKeyInvalid, loaded.at("include", index, "with", key), key))
+			} else if _, err := parseTemplate(key, include.With[key]); err != nil {
+				refusals = append(refusals, fmt.Sprintf(msgFieldParse, loaded.at("include", index, "with", key), "with."+key, err.Error()))
+			}
+		}
+	}
+	if _, err := parseTemplate("next", loaded.manifest.Next); err != nil {
+		refusals = append(refusals, fmt.Sprintf(msgFieldParse, loaded.at("next"), "next", err.Error()))
+	}
+	return refusals
+}
+
+// checkValue gives what is wrong with value for spec, or "". A default may be an empty list.
+func checkValue(spec paramSpec, value string, isDefault bool) string {
+	switch spec.paramType() {
+	case typeWords:
+		if _, err := splitWords(value); err != nil {
+			return problemNotWords
+		}
+	case typeBool:
+		if value != "true" && value != "false" {
+			return problemNotBool
+		}
+	case typeList:
+		if _, ok := splitList(value); !ok && !(isDefault && value == "") {
+			return problemBadList
+		}
+	}
+	if len(spec.Choices) > 0 && !slices.Contains(spec.Choices, value) {
+		return fmt.Sprintf(problemNotChoice, strings.Join(spec.Choices, ", "))
+	}
+	return ""
+}
+
+// splitList gives the items of a comma-separated list, trimmed; ok is false for an empty item.
+func splitList(value string) ([]string, bool) {
+	if value == "" {
+		return []string{}, true
+	}
+	items := strings.Split(value, ",")
+	for index, item := range items {
+		items[index] = strings.TrimSpace(item)
+		if items[index] == "" {
+			return nil, false
+		}
+	}
+	return items, true
+}
+
+// yamlFieldError and yamlTypeError are the errors of the YAML decoder worth rewording: they name Go
+// types, which mean nothing to the writer of the file.
+var (
+	yamlFieldError = regexp.MustCompile(`^line (\d+): field (\S+) not found in type \S+$`)
+	yamlTypeError  = regexp.MustCompile(`^line (\d+): cannot unmarshal !!(\w+)(?: .*)? into (\S+)$`)
+)
+
+// decodeStrict decodes source into target, refusing unknown fields, and gives the refusal line.
+func decodeStrict(displayPath string, source []byte, target any) string {
+	decoder := yaml.NewDecoder(bytes.NewReader(source))
+	decoder.KnownFields(true)
+	err := decoder.Decode(target)
+	if err == nil || errors.Is(err, io.EOF) { // an empty file is an empty document
+		return ""
+	}
+	if typeErr, isType := errors.AsType[*yaml.TypeError](err); isType && len(typeErr.Errors) > 0 {
+		problem := typeErr.Errors[0]
+		if match := yamlFieldError.FindStringSubmatch(problem); match != nil {
+			return fmt.Sprintf(msgUnknownField, displayPath, match[1], match[2])
+		}
+		if match := yamlTypeError.FindStringSubmatch(problem); match != nil {
+			return fmt.Sprintf(msgWrongShape, displayPath, match[1], yamlShape(match[3]), yamlTag(match[2]))
+		}
+		return fmt.Sprintf(msgYAMLInvalid, displayPath, problem)
+	}
+	return fmt.Sprintf(msgYAMLInvalid, displayPath, strings.TrimPrefix(err.Error(), "yaml: "))
+}
+
+// yamlTag names a YAML tag for the writer of the file.
+func yamlTag(tag string) string {
+	switch tag {
+	case "seq":
+		return "a list"
+	case "map":
+		return "a mapping"
+	default:
+		return "a single value"
+	}
+}
+
+// yamlShape names the Go type the decoder wanted as a YAML shape.
+func yamlShape(goType string) string {
+	switch {
+	case strings.HasPrefix(goType, "map["), strings.HasPrefix(goType, "main."):
+		return "a mapping"
+	case strings.HasPrefix(goType, "[]"):
+		return "a list"
+	default:
+		return "a single value"
+	}
+}

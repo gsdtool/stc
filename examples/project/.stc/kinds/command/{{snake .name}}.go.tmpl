@@ -4,5 +4,5 @@ import "fmt"
 
 // {{camel .name}} runs the {{words .name}} command.
 func {{camel .name}}() {
-	fmt.Println("{{words .name}}")
+	fmt.Println({{if .message}}{{printf "%q" .message}}{{else}}"{{words .name}}"{{end}})
 }

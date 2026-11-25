@@ -1,71 +1,33 @@
 package main_test
 
-// Tests of the plan before the write: an existing file is a refusal before any write, and a failed
-// write undoes what the run changed.
+// Tests of the write: a failed write undoes what the run changed.
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 )
 
-// stc does not overwrite an existing file
-// and, refusing, writes none of the other files either.
-func TestStc_Run_FileExists_KeepsFileAndWritesNothing(test *testing.T) {
-	test.Parallel()
-	// Arrange
-	fixture := newFixture(test, fstest.MapFS{
-		"k/a/new.txt.tmpl": templateFile("new"),
-		"k/old.txt.tmpl":   templateFile("new"),
-	})
-	if err := os.WriteFile(filepath.Join(fixture.root, "o", "old.txt"), []byte("mine"), 0o644); err != nil {
-		test.Fatal(err)
-	}
-
-	// Act
-	result := fixture.run("-templates", "t", "-out", "o", "KIND=k")
-
-	// Assert
-	want := outcome{
-		stderr: `stc: file "old.txt" already exists: stc does not overwrite files; choose another value or remove the file yourself` + "\n",
-		code:   1,
-	}
-	if result != want {
-		test.Errorf("run = %+v, want %+v", result, want)
-	}
-	if got := fixture.read("o/old.txt"); got != "mine" {
-		test.Errorf("o/old.txt = %q, want %q", got, "mine")
-	}
-	if got := fixture.read("o/a/new.txt"); got != "" {
-		test.Errorf("o/a/new.txt is written: %q", got)
-	}
-}
-
-// Failed write: the parent of the last file is an existing
-// file, so the plan passes and the write fails; the run removes the file and directory it created
-// and exits 2.
-func TestStc_Run_WriteFails_RemovesWhatRunCreated(test *testing.T) {
+// Failed write: the parent of the last file is an existing file, so the plan passes and the write
+// fails; the run removes the file and directory it created and exits 2.
+func TestStc_WriteFails_RemovesWhatRunCreated(test *testing.T) {
 	test.Parallel()
 	cases := []struct{ name, failingTemplate, failingPath string }{
-		{name: "file fails", failingTemplate: "k/z/b.txt.tmpl", failingPath: "z/b.txt"},
-		{name: "directory fails", failingTemplate: "k/z/y/b.txt.tmpl", failingPath: "z/y"},
+		{name: "file fails", failingTemplate: "z/b.txt.tmpl", failingPath: "z/b.txt"},
+		{name: "directory fails", failingTemplate: "z/y/b.txt.tmpl", failingPath: "z/y"},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, fstest.MapFS{
-				"k/a/new.txt.tmpl":       templateFile("new"),
-				testCase.failingTemplate: templateFile("new"),
-			})
-			if err := os.WriteFile(filepath.Join(fixture.root, "o", "z"), []byte("mine"), 0o644); err != nil {
-				test.Fatal(err)
-			}
+			fixture := newFixture(test, kindK("description: d\n", map[string]string{
+				"a/new.txt.tmpl":         "new",
+				testCase.failingTemplate: "new",
+			}))
+			fixture.write("z", "mine")
+			before := fixture.snapshot()
 
 			// Act
-			result := fixture.run("-templates", "t", "-out", "o", "KIND=k")
+			result := fixture.run("new", "k")
 
 			// Assert
 			prefix, suffix := `stc: writing "`+testCase.failingPath+`" failed: `, "; the changes of this run are undone\n"
@@ -75,12 +37,7 @@ func TestStc_Run_WriteFails_RemovesWhatRunCreated(test *testing.T) {
 			if result.code != 2 || result.stdout != "" {
 				test.Errorf("exit code %d, stdout %q; want 2 and nothing", result.code, result.stdout)
 			}
-			if _, err := os.Lstat(filepath.Join(fixture.root, "o", "a")); !os.IsNotExist(err) {
-				test.Errorf("o/a is left after the failed write: %v", err)
-			}
-			if got := fixture.read("o/z"); got != "mine" {
-				test.Errorf("o/z = %q, want %q", got, "mine")
-			}
+			fixture.assertUnchanged(before)
 		})
 	}
 }

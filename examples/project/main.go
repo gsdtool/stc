@@ -1,4 +1,4 @@
-// Command greeter is the example project of stc: `stc ... KIND=command NAME=<name>` adds a
+// Command greeter is the example project of stc: `stc new command name=<name>` adds a
 // command to it.
 package main
 

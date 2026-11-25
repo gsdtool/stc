@@ -1,0 +1,298 @@
+package main_test
+
+// Tests of include: a kind applies other kinds where at says, once per item of each, when if
+// gives true, with the parameters with gives; the whole tree is one plan.
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// moduleProject is a project whose module kind includes a domain per item of domains, and a store
+// for postgres; each domain registers itself in the module file the same run creates.
+func moduleProject() fstest.MapFS {
+	files := withKind(fstest.MapFS{}, "module", `params:
+  name:
+    type: words
+  db:
+    choices: [postgres, none]
+    default: none
+  domains:
+    type: list
+    default: ""
+include:
+  - kind: domain
+    at: internal/{{snake .name}}
+    each: domains
+    with:
+      name: "{{.item}}"
+      position: "{{.index}}"
+  - kind: store
+    if: '{{eq .db "postgres"}}'
+    at: internal/{{snake .name}}
+    with:
+      name: "{{.name}}"
+next: Register {{Camel .name}}.
+`, map[string]string{
+		"internal/{{snake .name}}/module.go.tmpl": "package {{snake .name}}\n\nvar Domains = []string{\n\t// stc:domains\n}\n",
+	})
+	withKind(files, "domain", `params:
+  name:
+    type: words
+  position: {}
+next: Fill {{Camel .name}}.
+`, map[string]string{
+		"{{snake .name}}/entity.go.tmpl": "package {{snake .name}}\n\n// {{Camel .name}} is domain {{.position}}.\ntype {{Camel .name}} struct{}\n",
+		"module.go@domains.tmpl":         `"{{snake .name}}",` + "\n",
+	})
+	return withKind(files, "store", "params:\n  name: {}\n", map[string]string{"store.go.tmpl": "package {{snake .name}}\n"})
+}
+
+// Success: the module's own templates, then each include in order; inserts go into the file the
+// same run creates; next texts print under their place in the tree.
+func TestStc_Include_AppliesTreeInOneRun(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, moduleProject())
+
+	// Act
+	result := fixture.run("new", "module", "name=billing", "db=postgres", "domains=invoice, payment")
+
+	// Assert
+	want := outcome{stdout: `created internal/billing/invoice/entity.go
+created internal/billing/module.go
+created internal/billing/payment/entity.go
+created internal/billing/store.go
+
+module:
+  Register Billing.
+
+module > domain (1 of 2):
+  Fill Invoice.
+
+module > domain (2 of 2):
+  Fill Payment.
+`}
+	if result != want {
+		test.Errorf("run = %+v, want %+v", result, want)
+	}
+	wantModule := "package billing\n\nvar Domains = []string{\n\t\"invoice\",\n\t\"payment\",\n\t// stc:domains\n}\n"
+	if got := fixture.read("internal/billing/module.go"); got != wantModule {
+		test.Errorf("module.go = %q, want %q", got, wantModule)
+	}
+	if got := fixture.read("internal/billing/payment/entity.go"); !strings.Contains(got, "is domain 2.") {
+		test.Errorf("payment/entity.go = %q, want index 2 in it", got)
+	}
+}
+
+// if false leaves the include out; an empty list for each applies it to nothing.
+func TestStc_Include_IfFalseAndEmptyEach_ApplyNothing(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, moduleProject())
+
+	// Act
+	result := fixture.run("new", "module", "name=audit")
+
+	// Assert
+	if want := (outcome{stdout: "created internal/audit/module.go\n\nmodule:\n  Register Audit.\n"}); result != want {
+		test.Errorf("run = %+v, want %+v", result, want)
+	}
+}
+
+// The included kind is a kind of its own: applied alone with -at, it inserts into the module file
+// on disk.
+func TestStc_Include_IncludedKindAppliedAlone(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, moduleProject())
+	if result := fixture.run("new", "module", "name=billing", "domains=invoice"); result.code != 0 {
+		test.Fatalf("new module = %+v", result)
+	}
+
+	// Act
+	result := fixture.runIn("internal", "new", "domain", "-at", "billing", "name=refund", "position=9")
+
+	// Assert
+	want := outcome{stdout: "updated internal/billing/module.go\ncreated internal/billing/refund/entity.go\n\ndomain:\n  Fill Refund.\n"}
+	if result != want {
+		test.Errorf("run = %+v, want %+v", result, want)
+	}
+	if got := fixture.read("internal/billing/module.go"); !strings.Contains(got, "\"invoice\",\n\t\"refund\",\n\t// stc:domains") {
+		test.Errorf("module.go = %q, want refund after invoice", got)
+	}
+}
+
+// -dry-run prints the tree of the plan and writes nothing; -json gives the same as data.
+func TestStc_Include_DryRun_PrintsTreeWritesNothing(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, moduleProject())
+	before := fixture.snapshot()
+
+	// Act
+	text := fixture.run("new", "module", "-dry-run", "name=billing", "db=postgres", "domains=invoice,payment")
+	data := fixture.run("new", "module", "-dry-run", "-json", "name=billing", "domains=invoice")
+
+	// Assert
+	want := outcome{stdout: `module
+  create internal/billing/module.go
+  domain (1 of 2)
+    create internal/billing/invoice/entity.go
+    update internal/billing/module.go
+  domain (2 of 2)
+    create internal/billing/payment/entity.go
+    update internal/billing/module.go
+  store
+    create internal/billing/store.go
+`}
+	if text != want {
+		test.Errorf("dry run = %+v, want %+v", text, want)
+	}
+	wantJSON := `{
+  "plan": {
+    "kind": "module",
+    "at": ".",
+    "create": [
+      "internal/billing/module.go"
+    ],
+    "update": [],
+    "next": "Register Billing.",
+    "include": [
+      {
+        "kind": "domain (1 of 1)",
+        "at": "internal/billing",
+        "create": [
+          "internal/billing/invoice/entity.go"
+        ],
+        "update": [
+          "internal/billing/module.go"
+        ],
+        "next": "Fill Invoice.",
+        "include": []
+      }
+    ]
+  }
+}
+`
+	if data != (outcome{stdout: wantJSON}) {
+		test.Errorf("dry run -json = %+v, want %+v", data, outcome{stdout: wantJSON})
+	}
+	fixture.assertUnchanged(before)
+}
+
+// -json gives the result, or the refusals, as data on stdout.
+func TestStc_New_JSON_GivesResultOrRefusals(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, moduleProject())
+
+	// Act
+	refused := fixture.run("new", "module", "-json", "db=mysql")
+	created := fixture.run("new", "module", "-json", "name=audit")
+
+	// Assert
+	wantRefused := `{
+  "refusals": [
+    "stc: module: parameter \"name\" is required: add name=<value>",
+    "stc: module: parameter \"db\": the value is not one of postgres, none"
+  ]
+}
+`
+	if refused != (outcome{stdout: wantRefused, code: 1}) {
+		test.Errorf("refused = %+v, want %+v", refused, outcome{stdout: wantRefused, code: 1})
+	}
+	wantCreated := `{
+  "created": [
+    "internal/audit/module.go"
+  ],
+  "next": [
+    {
+      "kind": "module",
+      "text": "Register Audit."
+    }
+  ],
+  "updated": []
+}
+`
+	if created != (outcome{stdout: wantCreated}) {
+		test.Errorf("created = %+v, want %+v", created, outcome{stdout: wantCreated})
+	}
+}
+
+// Each refusal of the tree, literally, naming where in the tree it happened; nothing is written,
+// not even by the parts of the tree that had no refusal.
+func TestStc_Include_Refusal_NamesPlaceInTree(test *testing.T) {
+	test.Parallel()
+	cases := []struct {
+		name  string
+		files fstest.MapFS
+		args  []string
+		want  string
+	}{
+		{
+			name: "included kind refuses a value", files: moduleProject(),
+			args: []string{"new", "module", "name=billing", "domains=invoice,open appeal"},
+			want: `stc: module > domain (2 of 2): parameter "name": the value is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal`,
+		},
+		{
+			name:  "included kind misses a parameter",
+			files: withKind(withKind(fstest.MapFS{}, "a", "include:\n  - kind: b\n", nil), "b", nameParam, map[string]string{"b.txt.tmpl": "b"}),
+			args:  []string{"new", "a"},
+			want:  `stc: a > b: parameter "name" is required: add it to with of the include in kind "a"`,
+		},
+		{
+			name:  "included kind does not exist",
+			files: withKind(fstest.MapFS{}, "a", "include:\n  - kind: zz\n", nil),
+			args:  []string{"new", "a"},
+			want:  `stc: a: include 1: kind "zz" does not exist; kinds: a`,
+		},
+		{
+			name:  "kind includes itself",
+			files: withKind(withKind(fstest.MapFS{}, "a", "include:\n  - kind: b\n", nil), "b", "include:\n  - kind: a\n", nil),
+			args:  []string{"new", "a"},
+			want:  `stc: a > b: kind "a" includes itself: a > b > a`,
+		},
+		{
+			name:  "if gives neither true nor false",
+			files: withKind(withKind(fstest.MapFS{}, "a", "include:\n  - kind: b\n    if: maybe\n", nil), "b", "description: b\n", map[string]string{"b.txt.tmpl": "b"}),
+			args:  []string{"new", "a"},
+			want:  `stc: a: include 1: if gives neither true nor false`,
+		},
+		{
+			name:  "at outside",
+			files: withKind(withKind(fstest.MapFS{}, "a", "include:\n  - kind: b\n    at: ../x\n", nil), "b", "description: b\n", map[string]string{"b.txt.tmpl": "b"}),
+			args:  []string{"new", "a"},
+			want:  `stc: a: include 1: at gives a path outside the place the kind is applied: a path must be relative, without .. and empty parts`,
+		},
+		{
+			name: "two kinds give one file", files: withKind(withKind(fstest.MapFS{}, "a", "include:\n  - kind: b\n", map[string]string{"x.txt.tmpl": "a"}), "b", "description: b\n", map[string]string{"x.txt.tmpl": "b"}),
+			args: []string{"new", "a"},
+			want: `stc: a > b: template "x.txt.tmpl" gives the file "x.txt", which a template "x.txt.tmpl" gives too: fix the template paths`,
+		},
+		{
+			name:  "insert before the file is created",
+			files: withKind(withKind(fstest.MapFS{}, "a", "include:\n  - kind: b\n", map[string]string{"x.txt@m.tmpl": "a"}), "b", "description: b\n", map[string]string{"x.txt.tmpl": "stc:m\n"}),
+			args:  []string{"new", "a"},
+			want:  `stc: a: template "x.txt@m.tmpl" inserts into "x.txt", which does not exist and is not created before it: create the file first or fix the template path`,
+		},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			test.Parallel()
+			// Arrange
+			fixture := newFixture(test, testCase.files)
+			before := fixture.snapshot()
+
+			// Act
+			result := fixture.run(testCase.args...)
+
+			// Assert
+			if want := (outcome{stderr: testCase.want + "\n", code: 1}); result != want {
+				test.Errorf("run = %+v, want %+v", result, want)
+			}
+			fixture.assertUnchanged(before)
+		})
+	}
+}

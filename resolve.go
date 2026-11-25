@@ -1,0 +1,190 @@
+package main
+
+import (
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+// node is one kind applied at one place: the kind of the command line, or an include of it. The
+// resolve stage builds the tree of nodes with their values; the plan stage fills in what each one
+// creates and updates.
+type node struct {
+	kind     *kind
+	label    string         // the kind name, with "(2 of 3)" for an item of each
+	chain    string         // labels from the top, joined by " > "
+	base     string         // slash path from the project root the kind is applied at, "." for the root
+	values   map[string]any // parameters by name: string, []string or bool
+	data     map[string]any // what templates see: values and project
+	children []*node
+
+	creates []string // planned by this node, in the order planned
+	updates []string
+	next    string // executed next of kind.yaml
+}
+
+// refusal gives a refusal line of the node: it names where in the tree it happened.
+func (current *node) refusal(format string, args ...any) string {
+	return "stc: " + current.chain + ": " + fmt.Sprintf(format, args...)
+}
+
+// resolve gives the node of kind k applied at base with the given parameters, and the nodes of its
+// includes, depth-first. parent is the kind whose include gives the parameters, "" for the command
+// line; stack holds the kinds from the top, to refuse a kind that includes itself.
+func (current *project) resolve(k *kind, given map[string]string, base, label, parentChain, parent string, stack []string) (*node, []string) {
+	chain := label
+	if parentChain != "" {
+		chain = parentChain + " > " + label
+	}
+	resolved := &node{kind: k, label: label, chain: chain, base: base}
+	values, refusals := resolved.resolveParams(given, parent)
+	if len(refusals) > 0 {
+		return resolved, refusals
+	}
+	resolved.values = values
+	resolved.data = templateData(values, current.values)
+
+	for index, include := range k.manifest.Include {
+		number := index + 1
+		included, loadRefusals := current.loadKind(include.Kind)
+		if len(loadRefusals) > 0 {
+			for _, line := range loadRefusals {
+				refusals = append(refusals, resolved.refusal(msgInInclude, number, strings.TrimPrefix(line, "stc: ")))
+			}
+			continue
+		}
+		if slices.Contains(stack, include.Kind) {
+			refusals = append(refusals, resolved.refusal(msgCycle, include.Kind, strings.Join(append(slices.Clone(stack), include.Kind), " > ")))
+			continue
+		}
+
+		items := []string{""}
+		if include.Each != "" {
+			items = values[include.Each].([]string)
+		}
+		for itemIndex, item := range items {
+			data := maps.Clone(resolved.data)
+			childLabel := include.Kind
+			if include.Each != "" {
+				data["item"], data["index"] = item, itemIndex+1
+				childLabel = fmt.Sprintf("%s (%d of %d)", include.Kind, itemIndex+1, len(items))
+			}
+			child, childRefusals := resolved.resolveInclude(current, number, include, included, data, childLabel, stack)
+			refusals = append(refusals, childRefusals...)
+			if child != nil {
+				resolved.children = append(resolved.children, child)
+			}
+		}
+	}
+	return resolved, refusals
+}
+
+// resolveInclude executes the if, at and with of one include, or one item of its each, and
+// resolves the included kind; it gives no node when if gives false.
+func (resolved *node) resolveInclude(current *project, number int, include includeSpec, included *kind, data map[string]any, label string, stack []string) (*node, []string) {
+	if include.If != "" {
+		condition, problem := execute(fmt.Sprintf("include %d if", number), "if", include.If, data)
+		switch {
+		case problem != "":
+			return nil, []string{resolved.refusal("%s", problem)}
+		case strings.TrimSpace(condition) == "false":
+			return nil, nil
+		case strings.TrimSpace(condition) != "true":
+			return nil, []string{resolved.refusal(msgIfNotBool, number)}
+		}
+	}
+
+	at := "."
+	if include.At != "" {
+		rendered, problem := execute(fmt.Sprintf("include %d at", number), "at", include.At, data)
+		if problem != "" {
+			return nil, []string{resolved.refusal("%s", problem)}
+		}
+		if rendered != "." && rendered != "" && !validOutputPath(rendered) {
+			return nil, []string{resolved.refusal(msgAtInvalid, number)}
+		}
+		if rendered != "" {
+			at = rendered
+		}
+	}
+
+	given := map[string]string{}
+	var refusals []string
+	for _, key := range slices.Sorted(maps.Keys(include.With)) {
+		value, problem := execute(fmt.Sprintf("include %d with.%s", number, key), key, include.With[key], data)
+		if problem != "" {
+			refusals = append(refusals, resolved.refusal("%s", problem))
+			continue
+		}
+		given[key] = value
+	}
+	if len(refusals) > 0 {
+		return nil, refusals
+	}
+	return current.resolve(included, given, path.Join(resolved.base, at), label, resolved.chain, resolved.kind.name, append(slices.Clone(stack), included.name))
+}
+
+// resolveParams checks the given parameters against kind.yaml and gives every parameter its value,
+// given or default, as the type it declares.
+func (resolved *node) resolveParams(given map[string]string, parent string) (map[string]any, []string) {
+	declared := resolved.kind.paramOrder
+	var refusals []string
+	for _, key := range slices.Sorted(maps.Keys(given)) {
+		if _, isDeclared := resolved.kind.manifest.Params[key]; isDeclared {
+			continue
+		}
+		if len(declared) == 0 {
+			refusals = append(refusals, resolved.refusal(msgParamUndeclaredNone, key))
+		} else {
+			refusals = append(refusals, resolved.refusal(msgParamUndeclared, key, strings.Join(declared, ", ")))
+		}
+	}
+
+	values := map[string]any{}
+	for _, name := range declared {
+		spec := resolved.kind.manifest.Params[name]
+		value, isGiven := given[name]
+		switch {
+		case isGiven && (hasControl(value) || !utf8.ValidString(value)):
+			refusals = append(refusals, resolved.refusal(msgParamControl, name))
+			continue
+		case !isGiven && spec.Default != nil:
+			value = *spec.Default
+		case !isGiven && parent == "":
+			refusals = append(refusals, resolved.refusal(msgParamRequired, name, name))
+			continue
+		case !isGiven:
+			refusals = append(refusals, resolved.refusal(msgParamRequiredInclude, name, parent))
+			continue
+		}
+		if problem := checkValue(spec, value, !isGiven); problem != "" {
+			refusals = append(refusals, resolved.refusal(msgParamValue, name, problem))
+			continue
+		}
+		values[name] = typedValue(spec, value)
+	}
+	return values, refusals
+}
+
+// typedValue gives a checked value as templates see it.
+func typedValue(spec paramSpec, value string) any {
+	switch spec.paramType() {
+	case typeList:
+		items, _ := splitList(value)
+		return items
+	case typeBool:
+		return value == "true"
+	default:
+		return value
+	}
+}
+
+// templateData gives what templates see: the parameters, and the project values under project.
+func templateData(values map[string]any, projectValues map[string]string) map[string]any {
+	data := maps.Clone(values)
+	data["project"] = maps.Clone(projectValues)
+	return data
+}
