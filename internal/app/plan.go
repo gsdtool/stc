@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"errors"
@@ -15,6 +15,8 @@ import (
 	"strings"
 	"text/template"
 	"unicode/utf8"
+
+	"github.com/gsdtool/stc/internal/names"
 )
 
 // templateSuffix marks a template file.
@@ -192,11 +194,11 @@ func (current *planner) planCreate(planned *node, templatePath string) string {
 
 // templateFunctions are the functions every template has.
 var templateFunctions = template.FuncMap{
-	"words": words,
-	"snake": snake,
-	"Camel": upperCamel,
-	"camel": lowerCamel,
-	"base":  base,
+	"words": names.Words,
+	"snake": names.Snake,
+	"Camel": names.UpperCamel,
+	"camel": names.LowerCamel,
+	"base":  names.Base,
 	"join":  strings.Join,
 }
 
@@ -238,9 +240,9 @@ func executionProblem(subject string, err error, data map[string]any) string {
 		}
 	}
 
-	if notWords, isNotWords := errors.AsType[notWordsError](err); isNotWords {
+	if notWords, isNotWords := errors.AsType[names.NotWordsError](err); isNotWords {
 		for _, key := range slices.Sorted(maps.Keys(data)) {
-			if value, isString := data[key].(string); isString && value == notWords.value {
+			if value, isString := data[key].(string); isString && value == notWords.Value {
 				return fmt.Sprintf(msgNotWordsIn, subject, key)
 			}
 		}

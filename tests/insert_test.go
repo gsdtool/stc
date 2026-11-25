@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // Tests of insert templates: <file>@<anchor>.tmpl puts its text into a file just above the line
 // with the marker stc:<anchor>, or refuses and leaves every file as it was.

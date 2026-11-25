@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // Tests of list, show, check and schema.
 

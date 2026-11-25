@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // Tests of the write: a failed write undoes what the run changed.
 

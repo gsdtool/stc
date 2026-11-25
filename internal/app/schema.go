@@ -1,4 +1,4 @@
-package main
+package app
 
 // kindSchema is the JSON Schema of kind.yaml, printed by stc schema kind. It describes what
 // loadKind accepts; the checks that need more than a schema, such as a default that is not one of

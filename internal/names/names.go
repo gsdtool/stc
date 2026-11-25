@@ -1,4 +1,6 @@
-package main
+// Package names gives the name forms of a value that templates of stc use: its words, and the words
+// joined as snake_case, CamelCase and camelCase, with Go initialisms in upper case.
+package names
 
 import (
 	"path"
@@ -11,35 +13,35 @@ import (
 const commonInitialisms = "ACL API ASCII CPU CSS DNS EOF GUID HTML HTTP HTTPS ID IP JSON LHS QPS RAM RHS RPC " +
 	"SLA SMTP SQL SSH TCP TLS TTL UDP UI UID UUID URI URL UTF8 VM XML XMPP XSRF XSS"
 
-// notWordsError is the refusal of a name form: the value is not words of Latin letters and digits.
-// It carries the value, so the plan can name the key that gave it.
-type notWordsError struct{ value string }
+// NotWordsError is the error of a name form: the value is not words of Latin letters and digits.
+// It carries the value, so stc can name the parameter that gave it.
+type NotWordsError struct{ Value string }
 
-func (notWordsError) Error() string { return "value is not words of Latin letters and digits" }
+func (NotWordsError) Error() string { return "value is not words of Latin letters and digits" }
 
-// words gives the words of value in lower case joined by spaces: OpenAppeal, open_appeal → open
+// Words gives the words of value in lower case joined by spaces: OpenAppeal, open_appeal → open
 // appeal.
-func words(value string) (string, error) {
-	parts, err := splitWords(value)
+func Words(value string) (string, error) {
+	parts, err := Split(value)
 	if err != nil {
 		return "", err
 	}
 	return strings.Join(parts, " "), nil
 }
 
-// snake gives the words of value in lower case joined by _: OpenAppeal, open-appeal → open_appeal.
-func snake(value string) (string, error) {
-	parts, err := splitWords(value)
+// Snake gives the words of value in lower case joined by _: OpenAppeal, open-appeal → open_appeal.
+func Snake(value string) (string, error) {
+	parts, err := Split(value)
 	if err != nil {
 		return "", err
 	}
 	return strings.Join(parts, "_"), nil
 }
 
-// upperCamel is the template function Camel: every word capitalized, initialisms in upper case,
+// UpperCamel is the template function Camel: every word capitalized, initialisms in upper case,
 // action_call_id → ActionCallID.
-func upperCamel(value string) (string, error) {
-	parts, err := splitWords(value)
+func UpperCamel(value string) (string, error) {
+	parts, err := Split(value)
 	if err != nil {
 		return "", err
 	}
@@ -51,10 +53,10 @@ func upperCamel(value string) (string, error) {
 	return name.String(), nil
 }
 
-// lowerCamel is the template function camel: as Camel, but the first word stays in lower case,
+// LowerCamel is the template function camel: as Camel, but the first word stays in lower case,
 // action_call_id → actionCallID, id → id.
-func lowerCamel(value string) (string, error) {
-	parts, err := splitWords(value)
+func LowerCamel(value string) (string, error) {
+	parts, err := Split(value)
 	if err != nil {
 		return "", err
 	}
@@ -67,8 +69,8 @@ func lowerCamel(value string) (string, error) {
 	return name.String(), nil
 }
 
-// base gives the last element of a slash path: domain/notification_journal → notification_journal.
-func base(value string) string {
+// Base gives the last element of a slash path: domain/notification_journal → notification_journal.
+func Base(value string) string {
 	return path.Base(value)
 }
 
@@ -81,21 +83,21 @@ func capitalized(word string) string {
 	return upper[:1] + word[1:]
 }
 
-// splitWords splits value into lower-case words at _ and -, at a lower-case letter or digit before an
+// Split splits value into lower-case words at _ and -, at a lower-case letter or digit before an
 // upper-case one, and before the last upper-case letter of a run followed by a lower-case one:
 // HTTPServer → http, server. Digits stay in their word (utf8). An empty word, a character other
-// than a Latin letter or digit, or a digit first is notWordsError.
-func splitWords(value string) ([]string, error) {
+// than a Latin letter or digit, or a digit first is NotWordsError.
+func Split(value string) ([]string, error) {
 	var parts []string
 	for part := range strings.SplitSeq(strings.ReplaceAll(value, "-", "_"), "_") {
 		if !lettersAndDigits(part) {
-			return nil, notWordsError{value: value}
+			return nil, NotWordsError{Value: value}
 		}
 		parts = append(parts, caseWords(part)...)
 	}
 
 	if isDigit(parts[0][0]) {
-		return nil, notWordsError{value: value}
+		return nil, NotWordsError{Value: value}
 	}
 	return parts, nil
 }

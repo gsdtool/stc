@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // Tests of phase 3: after commands run once each, in plan order, after a successful write.
 

@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // Tests of phase 2: data from commands and files, -values, and partials.
 

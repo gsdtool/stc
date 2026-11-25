@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // Tests of the template functions: the name forms words, snake, Camel, camel and base
 // of a value, seen in the file a template gives.

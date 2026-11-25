@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // Tests of include: a kind applies other kinds where at says, once per item of each, when if
 // gives true, with the parameters with gives; the whole tree is one plan.

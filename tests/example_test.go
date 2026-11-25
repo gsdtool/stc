@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // The example in examples/ works as examples/README.md shows: stc adds commands to the example
 // project, and the project builds and runs them.
@@ -17,7 +17,7 @@ func TestStc_Example_AddsCommands(test *testing.T) {
 	}
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, os.DirFS(filepath.Join("examples", "project")))
+	fixture := newFixture(test, os.DirFS(filepath.Join("..", "examples", "project")))
 
 	// Act
 	checked := fixture.run("check")

@@ -1,7 +1,8 @@
-package main_test
+package stc_test
 
-// Tests of what stc does as README.md describes it: stc is run as a built program, because its
-// package is main, in a project directory of its own with the kinds of the test in .stc/.
+// Package stc_test tests stc end to end, as README.md describes it: stc is built from the module
+// root and run as a program, in a project directory of its own with the kinds of the test in
+// .stc/.
 
 import (
 	"errors"
@@ -33,7 +34,7 @@ func TestMain(main *testing.M) {
 		suffix = ".exe"
 	}
 	stcBinary, helperBinary = filepath.Join(directory, "stc"+suffix), filepath.Join(directory, "datahelper"+suffix)
-	for _, build := range [][]string{{stcBinary, "."}, {helperBinary, "./testdata/datahelper"}} {
+	for _, build := range [][]string{{stcBinary, ".."}, {helperBinary, "./testdata/datahelper"}} {
 		if output, err := exec.Command("go", "build", "-o", build[0], build[1]).CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "build %s: %v\n%s", build[1], err, output)
 			os.Exit(1)

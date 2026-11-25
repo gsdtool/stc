@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // Tests of phase 4: sources of kinds shared by projects, fetched with git into a cache by commit
 // and pinned in .stc/sources.lock.

@@ -1,4 +1,4 @@
-package main_test
+package stc_test
 
 // Tests of refusals: a line per reason in stderr, exit code 1, nothing written; the reasons of one
 // stage at once, in order; a refused stage stops the next.

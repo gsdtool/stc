@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bytes"
@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/gsdtool/stc/internal/names"
 )
 
 // The files of a project: .stc/ holds config.yaml and one directory per kind in kinds/, each with
@@ -438,7 +440,7 @@ func (loaded *kind) validateData() []string {
 func checkValue(spec paramSpec, value string, isDefault bool) string {
 	switch spec.paramType() {
 	case typeWords:
-		if _, err := splitWords(value); err != nil {
+		if _, err := names.Split(value); err != nil {
 			return problemNotWords
 		}
 	case typeBool:
