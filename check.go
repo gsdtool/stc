@@ -23,7 +23,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
-	names := current.kindNames()
+	names := current.localKindNames()
 	if len(names) == 0 {
 		return refuse(stderr, []string{fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())})
 	}
@@ -36,9 +36,15 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		kinds = append(kinds, loaded)
-		refusals = append(refusals, checkTemplates(loaded, current.partials)...)
+		refusals = append(refusals, checkTemplates(loaded, loaded.partials)...)
 		for index, include := range loaded.manifest.Include {
-			if include.Kind != "" && !slices.Contains(names, include.Kind) {
+			switch {
+			case include.Kind == "":
+			case strings.Contains(include.Kind, sourceKindSep):
+				if _, loadRefusals := current.loadKind(include.Kind); len(loadRefusals) > 0 {
+					refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgInInclude, loaded.name, index+1, strings.TrimPrefix(loadRefusals[0], "stc: ")))
+				}
+			case !slices.Contains(names, include.Kind):
 				refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgInInclude, loaded.name, index+1, strings.TrimPrefix(current.unknownKind(include.Kind), "stc: ")))
 			}
 		}

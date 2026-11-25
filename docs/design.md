@@ -1,6 +1,6 @@
 # stc design: recipes
 
-Status: **phases 1 to 3 implemented**; README.md is their reference. This document keeps the reasoning
+Status: **phases 1 to 4 implemented**; README.md is their reference. This document keeps the reasoning
 and the later phases, specified only far enough to show that phase 1 does not block them.
 
 ## Goal
@@ -225,8 +225,13 @@ Exit codes stay: 0 success, 1 refusal, 2 failed write. 3 is reserved for phase 3
   `npm install`), printed before they run, their output on stderr, skipped with `-no-run`. `dir`
   is relative to where the kind is applied. A failed command keeps the files and exits 3, naming
   the command that failed and the ones not run.
-- **Phase 4, shared kinds.** `kind: github.com/acme/stc-kinds//domain@v1.2`, pinned in a lock
-  file, so one standard serves many projects.
+- **Phase 4, shared kinds** (implemented). One standard serves many projects. Instead of a URL in
+  every include, as first proposed, `config.yaml` names each source once (`sources: {acme: {git,
+  ref}}`), as `go.mod` names a module once, and its kinds are `acme/domain`. Only `stc fetch` uses
+  the network: it resolves refs to commits, keeps each commit's files in the user cache, and writes
+  `.stc/sources.lock`; every other command reads the lock and the cache, so `new` is the same
+  offline and everywhere. A source is itself a project; inside it a bare kind name is a kind of the
+  source, its partials are its own, and `.project` is the values of the project that uses it.
 
 ## Decisions of phase 1
 

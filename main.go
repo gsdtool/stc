@@ -46,13 +46,14 @@ commands:
   show <kind> [-json]
                     show the parameters, includes and examples of a kind
   check             check every kind and plan its examples
+  fetch [-update]   fetch the sources of config.yaml and write sources.lock
   schema [kind|config]
                     print the JSON Schema of kind.yaml or config.yaml
   version           print the version
   help              print this help`
 
 	// The command line.
-	msgUnknownCommand     = "stc: unknown command %q: commands are new, list, show, check, schema, version and help"
+	msgUnknownCommand     = "stc: unknown command %q: commands are new, list, show, check, fetch, schema, version and help"
 	msgExtraArgument      = "stc: %s takes no argument %q"
 	msgNoKindArgument     = "stc: no kind: write stc %s <kind>; kinds: %s"
 	msgNotKeyValue        = "stc: argument %q is not key=value: write, for example, name=open_appeal"
@@ -79,6 +80,10 @@ commands:
 	msgNoKinds             = "stc: %s has no kinds: put a kind in %s/<kind>/kind.yaml"
 	msgUnknownKind         = "stc: kind %q does not exist; kinds: %s"
 	msgKindWithoutManifest = "stc: kind %q has no kind.yaml: add %s"
+	msgSourceNameInvalid   = "stc: %s: source %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgSourceIncomplete    = "stc: %s: source %q needs git and ref"
+	msgSourceNotFetched    = "stc: source %q is not fetched: run stc fetch"
+	msgSourceChanged       = "stc: source %q changed in config.yaml since stc fetch: run stc fetch"
 	msgParamNameInvalid    = "stc: %s: parameter %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
 	msgParamNameReserved   = "stc: %s: parameter %q is reserved: templates already have %s"
 	msgParamNameAt         = "stc: %s: parameter \"at\" is reserved: examples give where they are applied with it"
@@ -156,6 +161,16 @@ commands:
 	msgAfterFailed          = "stc: %s failed: %s; the files of this run are kept"
 	msgAfterFailedNotRun    = "stc: %s failed: %s; not run: %s; the files of this run are kept"
 
+	// fetch.
+	msgNoSources              = "no sources in .stc/config.yaml"
+	msgGitMissing             = "stc: fetching sources needs git in PATH"
+	msgFetchFailed            = "stc: fetching source %q failed: %s"
+	msgFetched                = "fetched %s %s at %s"
+	msgCached                 = "%s %s at %s, cached"
+	problemSourceWithoutKinds = "the repository of %q has no .stc/kinds"
+	problemCommitMismatch     = "the repository gives commit %s for %s"
+	problemGit                = "git %s: %s"
+
 	// check.
 	msgExampleRefusal   = "stc: %s example %d: %s"
 	msgExampleAtInvalid = "stc: at %q is outside the project: a path must be relative, without .. and empty parts"
@@ -195,6 +210,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runShow(rest, stdout, stderr)
 	case "check":
 		return runCheck(rest, stdout, stderr)
+	case "fetch":
+		return runFetch(rest, stdout, stderr)
 	case "schema":
 		return runSchema(rest, stdout, stderr)
 	case "version", "-version", "--version":

@@ -69,24 +69,24 @@ func (current *project) resolve(k *kind, given map[string]string, base, label, p
 				continue
 			}
 		}
-		included, loadRefusals := current.loadKind(include.Kind)
+		included, loadRefusals := current.loadKind(qualify(include.Kind, k))
 		if len(loadRefusals) > 0 {
 			for _, line := range loadRefusals {
 				refusals = append(refusals, resolved.refusal(msgInInclude, number, strings.TrimPrefix(line, "stc: ")))
 			}
 			continue
 		}
-		if slices.Contains(stack, include.Kind) {
-			refusals = append(refusals, resolved.refusal(msgCycle, include.Kind, strings.Join(append(slices.Clone(stack), include.Kind), " > ")))
+		if slices.Contains(stack, included.name) {
+			refusals = append(refusals, resolved.refusal(msgCycle, included.name, strings.Join(append(slices.Clone(stack), included.name), " > ")))
 			continue
 		}
 
 		for itemIndex, item := range items {
 			data := maps.Clone(resolved.data)
-			childLabel := include.Kind
+			childLabel := included.name
 			if include.Each != "" {
 				data["item"], data["index"] = item, itemIndex+1
-				childLabel = fmt.Sprintf("%s (%d of %d)", include.Kind, itemIndex+1, len(items))
+				childLabel = fmt.Sprintf("%s (%d of %d)", included.name, itemIndex+1, len(items))
 			}
 			child, childRefusals := resolved.resolveInclude(current, number, include, included, data, childLabel, stack)
 			refusals = append(refusals, childRefusals...)
@@ -102,7 +102,7 @@ func (current *project) resolve(k *kind, given map[string]string, base, label, p
 // resolves the included kind; it gives no node when if gives false.
 func (resolved *node) resolveInclude(current *project, number int, include includeSpec, included *kind, data map[string]any, label string, stack []string) (*node, []string) {
 	if include.If != "" {
-		condition, problem := execute(fmt.Sprintf("include %d if", number), "if", include.If, data, current.partials)
+		condition, problem := execute(fmt.Sprintf("include %d if", number), "if", include.If, data, resolved.kind.partials)
 		switch {
 		case problem != "":
 			return nil, []string{resolved.refusal("%s", problem)}
@@ -115,7 +115,7 @@ func (resolved *node) resolveInclude(current *project, number int, include inclu
 
 	at := "."
 	if include.At != "" {
-		rendered, problem := execute(fmt.Sprintf("include %d at", number), "at", include.At, data, current.partials)
+		rendered, problem := execute(fmt.Sprintf("include %d at", number), "at", include.At, data, resolved.kind.partials)
 		if problem != "" {
 			return nil, []string{resolved.refusal("%s", problem)}
 		}
@@ -130,7 +130,7 @@ func (resolved *node) resolveInclude(current *project, number int, include inclu
 	given := map[string]string{}
 	var refusals []string
 	for _, key := range slices.Sorted(maps.Keys(include.With)) {
-		value, problem := execute(fmt.Sprintf("include %d with.%s", number, key), key, include.With[key], data, current.partials)
+		value, problem := execute(fmt.Sprintf("include %d with.%s", number, key), key, include.With[key], data, resolved.kind.partials)
 		if problem != "" {
 			refusals = append(refusals, resolved.refusal("%s", problem))
 			continue

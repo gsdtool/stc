@@ -126,6 +126,20 @@ const configSchema = `{
       "type": "object",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
       "additionalProperties": { "type": ["string", "number", "boolean"] }
+    },
+    "sources": {
+      "type": "object",
+      "description": "Repositories of kinds shared by projects; their kinds are <source>/<kind>. stc fetch pins each in .stc/sources.lock.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["git", "ref"],
+        "properties": {
+          "git": { "type": "string", "description": "The URL git fetches the repository from." },
+          "ref": { "type": "string", "description": "A tag, a branch or a commit." }
+        }
+      }
     }
   }
 }

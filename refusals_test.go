@@ -33,7 +33,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		// The command line.
 		{
 			name: "unknown command", files: simple, args: []string{"zzz"},
-			want: `stc: unknown command "zzz": commands are new, list, show, check, schema, version and help`,
+			want: `stc: unknown command "zzz": commands are new, list, show, check, fetch, schema, version and help`,
 		},
 		{
 			name: "no project", files: fstest.MapFS{}, args: []string{"new", "k"},

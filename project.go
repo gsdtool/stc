@@ -43,10 +43,11 @@ var reservedKeys = []string{"project", "item", "index"}
 
 // project is the directory with .stc/ that a run works in, with its configuration.
 type project struct {
-	root     string            // directory on disk that holds .stc/
-	values   map[string]string // values of config.yaml, {{.project.<key>}} in templates
-	partials map[string]string // texts of .stc/partials/, by name: path without .tmpl
-	kinds    map[string]*kind  // kinds loaded so far, by name
+	root     string             // directory on disk that holds .stc/
+	values   map[string]string  // values of config.yaml, {{.project.<key>}} in templates
+	partials map[string]string  // texts of .stc/partials/, by name: path without .tmpl
+	sources  map[string]*source // sources of config.yaml, by name
+	kinds    map[string]*kind   // kinds loaded so far, by name: source/kind for a kind of a source
 }
 
 // findProject gives the nearest directory from directory up that has .stc/, or "".
@@ -65,7 +66,8 @@ func findProject(directory string) string {
 
 // configDocument is config.yaml.
 type configDocument struct {
-	Values map[string]string `yaml:"values"`
+	Values  map[string]string     `yaml:"values"`
+	Sources map[string]sourceSpec `yaml:"sources"`
 }
 
 // openProject finds the project from the current directory and reads its config.yaml.
@@ -79,7 +81,7 @@ func openProject() (*project, []string) {
 		return nil, []string{fmt.Sprintf(msgNoProject, workingDirectory)}
 	}
 
-	current := &project{root: root, values: map[string]string{}, kinds: map[string]*kind{}}
+	current := &project{root: root, values: map[string]string{}, sources: map[string]*source{}, kinds: map[string]*kind{}}
 	partials, refusals := readPartials(root)
 	if len(refusals) > 0 {
 		return nil, refusals
@@ -105,7 +107,7 @@ func openProject() (*project, []string) {
 		}
 		current.values[key] = config.Values[key]
 	}
-	return current, refusals
+	return current, append(refusals, current.readSources(config.Sources)...)
 }
 
 // readPartials reads the templates of .stc/partials/ by name, and refuses one that does not parse.
@@ -137,20 +139,15 @@ func readPartials(root string) (map[string]string, []string) {
 	return partials, refusals
 }
 
-// kindNames gives the names of the kinds of the project in name order: the directories in
-// .stc/kinds/ that have a kind.yaml.
+// kindNames gives the names of the kinds a run can use in name order: those of the project, the
+// directories in .stc/kinds/ that have a kind.yaml, then those of the fetched sources.
 func (current *project) kindNames() []string {
-	entries, err := os.ReadDir(filepath.Join(current.root, projectDirectory, kindsDirectory))
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, entry := range entries {
-		if _, err := os.Stat(filepath.Join(current.root, projectDirectory, kindsDirectory, entry.Name(), manifestFile)); entry.IsDir() && err == nil {
-			names = append(names, entry.Name())
-		}
-	}
-	return names
+	return append(current.localKindNames(), current.sourceKindNames()...)
+}
+
+// localKindNames gives the names of the kinds of the project itself, in name order.
+func (current *project) localKindNames() []string {
+	return kindsIn(filepath.Join(current.root, projectDirectory, kindsDirectory))
 }
 
 // kindsDisplay is the kinds directory as refusals name it.
@@ -169,7 +166,9 @@ func (current *project) unknownKind(name string) string {
 
 // kind is a loaded kind.yaml with the directory of its templates.
 type kind struct {
-	name        string
+	name        string // source/kind for a kind of a source
+	source      string // the source of the kind, "" for a kind of the project
+	partials    map[string]string
 	directory   string // on disk
 	displayPath string // of kind.yaml, as refusals name it
 	manifest    manifest
@@ -226,11 +225,19 @@ func (current *project) loadKind(name string) (*kind, []string) {
 	if loaded, found := current.kinds[name]; found {
 		return loaded, nil
 	}
-	if !filepath.IsLocal(name) || strings.ContainsAny(name, `/\`) {
+	sourceName, kindName := splitKindName(name)
+	if !filepath.IsLocal(kindName) || strings.ContainsAny(kindName, `/\`) {
 		return nil, []string{current.unknownKind(name)}
 	}
-	directory := filepath.Join(current.root, projectDirectory, kindsDirectory, name)
-	displayPath := kindsDisplay() + "/" + name + "/" + manifestFile
+	directory := filepath.Join(current.root, projectDirectory, kindsDirectory, kindName)
+	displayPath := kindsDisplay() + "/" + kindName + "/" + manifestFile
+	partials := current.partials
+	if sourceName != "" {
+		var refusals []string
+		if directory, displayPath, partials, refusals = current.sourceKindPlace(sourceName, kindName); len(refusals) > 0 {
+			return nil, refusals
+		}
+	}
 	source, err := os.ReadFile(filepath.Join(directory, manifestFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		if info, statErr := os.Stat(directory); statErr == nil && info.IsDir() {
@@ -242,7 +249,7 @@ func (current *project) loadKind(name string) (*kind, []string) {
 		return nil, []string{fmt.Sprintf(msgFileUnreadable, displayPath, err.Error())}
 	}
 
-	loaded := &kind{name: name, directory: directory, displayPath: displayPath}
+	loaded := &kind{name: name, source: sourceName, partials: partials, directory: directory, displayPath: displayPath}
 	if refusal := decodeStrict(displayPath, source, &loaded.manifest); refusal != "" {
 		return nil, []string{refusal}
 	}

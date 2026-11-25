@@ -73,6 +73,7 @@ stc new <kind> [-at <dir>] [-values <file>] [-dry-run] [-no-run] [-json] [key=va
 stc list [-json]
 stc show <kind> [-json]
 stc check
+stc fetch [-update]
 stc schema [kind|config]
 stc version | stc help
 ```
@@ -90,6 +91,8 @@ stc version | stc help
 - `list` lists the kinds; `show` prints a kind's parameters, includes and examples.
 - `check` checks every kind — `kind.yaml`, templates that parse, includes of kinds that exist, no
   cycles — and plans each example against the project as it is, writing nothing.
+- `fetch` fetches the sources of `config.yaml` and pins them in `.stc/sources.lock`; see
+  [Sources](#sources).
 - `schema` prints the JSON Schema of `kind.yaml` or `config.yaml`, for editors and validators.
 
 ## kind.yaml
@@ -280,6 +283,39 @@ when the file already has the text as whole lines — so a repeated run does not
 followed by an upper case one; a run of capitals before a capital with a lower case letter is a
 word of its own (`HTTPServer` → `http`, `server`). Only Latin letters and digits are allowed, and
 the first word starts with a letter; any other value is a refusal.
+
+## Sources
+
+A source is a git repository of kinds that several projects share — itself a project, with
+`.stc/kinds/` and `.stc/partials/`. `config.yaml` names each source once:
+
+```yaml
+sources:
+  acme:
+    git: https://github.com/acme/stc-kinds
+    ref: v1.2.0
+```
+
+Its kinds are `<source>/<kind>`, on the command line and in `include`:
+
+```sh
+stc fetch
+stc new acme/module name=billing
+```
+
+- `stc fetch` is the only command that uses the network. It resolves each `ref` — a tag, a branch
+  or a commit — to a commit, keeps the files of the commit in the cache (`STC_CACHE`, or `stc` in
+  the user cache directory), and writes the commits to `.stc/sources.lock`. Commit the lock: the
+  project then gets the same kinds everywhere.
+- Once locked, a source stays at its commit, fetched again by that commit when the cache lacks it,
+  even when its ref moves; `stc fetch -update` resolves every ref again.
+- Every other command uses the lock and the cache only. A source that is not fetched, or that
+  changed in `config.yaml` since the fetch, is a refusal that says to run `stc fetch`.
+- Inside a source, an include of a kind without `/` is a kind of the same source. The kinds of a
+  source have the partials of the source, and `{{.project.<key>}}` the values of the project that
+  uses them.
+- A source's kinds run their `data` and `after` commands as the project's own do: use sources you
+  trust, pinned by the lock.
 
 ## Output and exit codes
 

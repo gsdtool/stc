@@ -52,8 +52,7 @@ type writePlan struct {
 // planner builds the plan of a node tree. Each template sees what the templates before it planned:
 // an insert may go into a file created earlier in the same run.
 type planner struct {
-	root     string            // project root on disk
-	partials map[string]string // of the project
+	root     string // project root on disk
 	files    map[string]*plannedFile
 	updates  map[string]*plannedUpdate
 	refusals []string
@@ -62,7 +61,7 @@ type planner struct {
 // buildPlan plans the tree under top against the project at root. With any refusal nothing is to
 // be written.
 func buildPlan(current *project, top *node) (writePlan, []string) {
-	planning := &planner{root: current.root, partials: current.partials, files: map[string]*plannedFile{}, updates: map[string]*plannedUpdate{}}
+	planning := &planner{root: current.root, files: map[string]*plannedFile{}, updates: map[string]*plannedUpdate{}}
 	return planning.plan(top)
 }
 
@@ -87,11 +86,11 @@ func (current *planner) planNode(planned *node) {
 		return
 	}
 	if len(templatePaths) == 0 && len(planned.kind.manifest.Include) == 0 {
-		current.refusals = append(current.refusals, planned.refusal(msgKindEmpty, kindsDisplay()+"/"+planned.kind.name))
+		current.refusals = append(current.refusals, planned.refusal(msgKindEmpty, path.Dir(planned.kind.displayPath)))
 		return
 	}
 
-	next, problem := execute("next", "next", planned.kind.manifest.Next, planned.data, current.partials)
+	next, problem := execute("next", "next", planned.kind.manifest.Next, planned.data, planned.kind.partials)
 	if problem != "" {
 		current.refusals = append(current.refusals, planned.refusal("%s", problem))
 	}
@@ -145,11 +144,11 @@ func (current *planner) readTemplate(planned *node, templatePath, pathTemplate s
 	if err != nil {
 		return "", "", false, fmt.Sprintf(msgTemplateUnreadable, templatePath, err.Error())
 	}
-	text, problem := execute(subject, templatePath, string(source), planned.data, current.partials)
+	text, problem := execute(subject, templatePath, string(source), planned.data, planned.kind.partials)
 	if problem != "" {
 		return "", "", false, problem
 	}
-	relative, problem := execute(subject, templatePath, pathTemplate, planned.data, current.partials)
+	relative, problem := execute(subject, templatePath, pathTemplate, planned.data, planned.kind.partials)
 	if problem != "" {
 		return "", "", false, problem
 	}

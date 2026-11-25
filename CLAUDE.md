@@ -30,9 +30,11 @@ go test -run TestStc_Insert_InsertsAboveMarker .   # one test
 pipeline of stages, each returning refusal lines; a stage with refusals prints **all** of its lines and
 stops the run before the next:
 
-1. `openProject` (project.go) — finds `.stc/` walking up from the working directory, reads `config.yaml`.
+1. `openProject` (project.go) — finds `.stc/` walking up from the working directory, reads `config.yaml`
+   and the partials, and checks `sources` against `.stc/sources.lock` and the cache (sources.go).
 2. `readNewCommand` (main.go) — kind argument, `key=value` syntax, `-at` inside the project.
-3. `loadKind` (project.go) — strict YAML decode (unknown fields refused, decoder errors reworded with
+3. `loadKind` (project.go) — `source/kind` names load from the cached source (`sourceKindPlace`);
+   `qualify` makes a bare include name inside a source a kind of that source. Strict YAML decode (unknown fields refused, decoder errors reworded with
    line numbers), then `validate` of params and includes.
 4. `resolve` (resolve.go) — builds the `node` tree depth-first: params checked against each kind's
    manifest, then `data` loaded in order (data.go: command output or file, JSON/YAML), then
@@ -48,7 +50,8 @@ stops the run before the next:
 
 Exit codes: `0` success, `1` refusal (disk unchanged — this invariant is why every check lives before
 the write), `2` failed write (undone), `3` failed `after` command (files kept). check.go runs static checks plus each kind's examples through
-resolve and plan; output.go prints text and `-json`; data.go also reads `-values`; partials of
+resolve and plan; `stc fetch` (sources.go) is the only network use: git fetch by ref or locked
+commit into the cache, then writes the lock; output.go prints text and `-json`; data.go also reads `-values`; partials of
 `.stc/partials/` are read by `openProject` and passed to every `parseTemplate`; schema.go holds the JSON Schemas; names.go the
 template functions.
 

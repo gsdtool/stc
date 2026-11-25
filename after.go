@@ -82,7 +82,7 @@ func (current *planner) planAfter(planned *node) {
 		command := plannedCommand{dir: planned.base, at: planned.base, timeout: defaultAfterTimeout}
 		failed := false
 		for _, text := range spec.Run {
-			arg, problem := execute(fmt.Sprintf("after %d run", number), "after", text, planned.data, current.partials)
+			arg, problem := execute(fmt.Sprintf("after %d run", number), "after", text, planned.data, planned.kind.partials)
 			if problem != "" {
 				current.refusals = append(current.refusals, planned.refusal("%s", problem))
 				failed = true
@@ -94,7 +94,7 @@ func (current *planner) planAfter(planned *node) {
 			continue
 		}
 		if spec.Dir != "" {
-			dir, problem := execute(fmt.Sprintf("after %d dir", number), "after", spec.Dir, planned.data, current.partials)
+			dir, problem := execute(fmt.Sprintf("after %d dir", number), "after", spec.Dir, planned.data, planned.kind.partials)
 			switch {
 			case problem != "":
 				current.refusals = append(current.refusals, planned.refusal("%s", problem))

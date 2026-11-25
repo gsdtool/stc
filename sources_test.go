@@ -1,0 +1,183 @@
+package main_test
+
+// Tests of phase 4: sources of kinds shared by projects, fetched with git into a cache by commit
+// and pinned in .stc/sources.lock.
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// sourceRepository is a git repository of kinds: a module that includes a domain of the same
+// source by its bare name, with a partial of the source and a project value of the project that
+// uses it.
+type sourceRepository struct {
+	test *testing.T
+	dir  string
+}
+
+// newSourceRepository commits the kinds of a source and tags the commit v1.
+func newSourceRepository(test *testing.T) sourceRepository {
+	test.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		test.Skip("needs git")
+	}
+	if runtime.GOOS == "windows" {
+		test.Skip("file URLs of git differ on windows")
+	}
+	repository := sourceRepository{test: test, dir: test.TempDir()}
+	files := withKind(fstest.MapFS{}, "module", nameParam+"include:\n  - kind: domain\n    at: '{{.name}}'\n    with:\n      name: entity\n", map[string]string{
+		"{{.name}}/module.txt.tmpl": "{{template \"header\" .}}module {{.name}}\n// stc:domains\n",
+	})
+	withKind(files, "domain", nameParam, map[string]string{"module.txt@domains.tmpl": "domain {{.name}}\n"})
+	files[".stc/partials/header.tmpl"] = templateFile("by {{.project.org}}\n")
+	if err := os.CopyFS(repository.dir, files); err != nil {
+		test.Fatal(err)
+	}
+	repository.git("init", "--quiet")
+	repository.commit("v1")
+	return repository
+}
+
+// git runs git in the repository.
+func (repository sourceRepository) git(args ...string) string {
+	repository.test.Helper()
+	command := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+	command.Dir = repository.dir
+	output, err := command.CombinedOutput()
+	if err != nil {
+		repository.test.Fatalf("git %v: %v\n%s", args, err, output)
+	}
+	return strings.TrimSpace(string(output))
+}
+
+// commit commits every file of the repository and tags the commit; it gives the commit.
+func (repository sourceRepository) commit(tag string) string {
+	repository.test.Helper()
+	repository.git("add", "-A")
+	repository.git("commit", "--quiet", "--allow-empty", "-m", tag)
+	repository.git("tag", "--force", tag)
+	return repository.git("rev-parse", "HEAD")
+}
+
+// url gives the URL git fetches the repository from.
+func (repository sourceRepository) url() string {
+	return "file://" + repository.dir
+}
+
+// sourceFixture gives a project that uses the repository as the source acme at ref, with a cache
+// of the test, which the runs of stc get from the environment.
+func sourceFixture(test *testing.T, repository sourceRepository, ref string) fixture {
+	test.Helper()
+	files := kindK(nameParam, map[string]string{"a.txt.tmpl": "a"})
+	files[".stc/config.yaml"] = templateFile("values:\n  org: shop\nsources:\n  acme:\n    git: " + repository.url() + "\n    ref: " + ref + "\n")
+	fixture := newFixture(test, files)
+	test.Setenv("STC_CACHE", test.TempDir())
+	return fixture
+}
+
+// fetch resolves the ref to its commit and writes the lock; then the kinds of the source are
+// source/kind for new, list and show, with includes inside the source by bare name, the partials
+// of the source and the values of the project.
+func TestStc_Sources_FetchThenUseKinds(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	commit := repository.git("rev-parse", "HEAD")
+	fixture := sourceFixture(test, repository, "v1")
+
+	// Act
+	before := fixture.run("new", "acme/module", "name=billing")
+	fetched := fixture.run("fetch")
+	again := fixture.run("fetch")
+	listed := fixture.run("list")
+	created := fixture.run("new", "acme/module", "name=billing")
+
+	// Assert
+	if want := (outcome{stderr: "stc: source \"acme\" is not fetched: run stc fetch\n", code: 1}); before != want {
+		test.Errorf("new before fetch = %+v, want %+v", before, want)
+	}
+	if want := (outcome{stdout: "fetched acme v1 at " + commit + "\n"}); fetched != want {
+		test.Errorf("fetch = %+v, want %+v", fetched, want)
+	}
+	if want := (outcome{stdout: "acme v1 at " + commit + ", cached\n"}); again != want {
+		test.Errorf("second fetch = %+v, want %+v", again, want)
+	}
+	wantLock := "# Written by stc fetch: the commit of each source. Commit this file.\nsources:\n  acme:\n    git: " +
+		repository.url() + "\n    ref: v1\n    commit: " + commit + "\n"
+	if got := fixture.read(".stc/sources.lock"); got != wantLock {
+		test.Errorf("sources.lock = %q, want %q", got, wantLock)
+	}
+	if want := (outcome{stdout: "k\nacme/domain\nacme/module\n"}); listed != want {
+		test.Errorf("list = %+v, want %+v", listed, want)
+	}
+	if want := (outcome{stdout: "created billing/module.txt\n"}); created != want {
+		test.Errorf("new = %+v, want %+v", created, want)
+	}
+	if got, want := fixture.read("billing/module.txt"), "by shop\nmodule billing\ndomain entity\n// stc:domains\n"; got != want {
+		test.Errorf("module.txt = %q, want %q", got, want)
+	}
+}
+
+// The lock keeps a source at its commit when the ref moves, fetched again by that commit when the
+// cache lacks it; fetch -update moves it; a source changed
+// in config.yaml since the fetch is a refusal until the next fetch.
+func TestStc_Sources_LockPinsCommit(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	first := repository.git("rev-parse", "HEAD")
+	fixture := sourceFixture(test, repository, "v1")
+	if result := fixture.run("fetch"); result.code != 0 {
+		test.Fatalf("fetch = %+v", result)
+	}
+	if err := os.WriteFile(filepath.Join(repository.dir, ".stc", "partials", "header.tmpl"), []byte("v2 by {{.project.org}}\n"), 0o644); err != nil {
+		test.Fatal(err)
+	}
+	second := repository.commit("v1")
+
+	// Act
+	kept := fixture.run("fetch")
+	if err := os.RemoveAll(filepath.Join(os.Getenv("STC_CACHE"), "sources")); err != nil {
+		test.Fatal(err)
+	}
+	refetched := fixture.run("fetch")
+	updated := fixture.run("fetch", "-update")
+	fixture.write(".stc/config.yaml", "sources:\n  acme:\n    git: "+repository.url()+"\n    ref: main\n")
+	changed := fixture.run("new", "acme/module", "name=x")
+
+	// Assert
+	if want := (outcome{stdout: "acme v1 at " + first + ", cached\n"}); kept != want {
+		test.Errorf("fetch after the ref moved = %+v, want %+v", kept, want)
+	}
+	if want := (outcome{stdout: "fetched acme v1 at " + first + "\n"}); refetched != want {
+		test.Errorf("fetch with an empty cache = %+v, want %+v", refetched, want)
+	}
+	if want := (outcome{stdout: "fetched acme v1 at " + second + "\n"}); updated != want {
+		test.Errorf("fetch -update = %+v, want %+v", updated, want)
+	}
+	if want := (outcome{stderr: "stc: source \"acme\" changed in config.yaml since stc fetch: run stc fetch\n", code: 1}); changed != want {
+		test.Errorf("new after config.yaml changed = %+v, want %+v", changed, want)
+	}
+}
+
+// A ref that does not exist fails the fetch and leaves the lock as it was.
+func TestStc_Sources_FetchFailsKeepsLock(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	fixture := sourceFixture(test, repository, "v9")
+
+	// Act
+	result := fixture.run("fetch")
+
+	// Assert
+	if result.code != 1 || !strings.HasPrefix(result.stderr, `stc: fetching source "acme" failed: git fetch: `) {
+		test.Errorf("fetch = %+v, want a refusal naming git fetch", result)
+	}
+	if got := fixture.read(".stc/sources.lock"); got != "" {
+		test.Errorf("sources.lock = %q, want none", got)
+	}
+}
