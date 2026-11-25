@@ -40,6 +40,8 @@ go build -o <dir>/stc .     # or a binary where you want it
 shop/
   .stc/
     config.yaml                 optional: project-wide values
+    partials/                   optional: templates every kind can use
+      go/header.tmpl
     kinds/
       module/
         kind.yaml               the recipe
@@ -67,7 +69,7 @@ values:
 ## Commands
 
 ```text
-stc new <kind> [-at <dir>] [-dry-run] [-json] [key=value ...]
+stc new <kind> [-at <dir>] [-values <file>] [-dry-run] [-json] [key=value ...]
 stc list [-json]
 stc show <kind> [-json]
 stc check
@@ -78,6 +80,9 @@ stc version | stc help
 - `new` applies a kind at the project root, or at `-at <dir>`, resolved from the current
   directory. Keys are lower case, `[a-z][a-z0-9_]*`, the same on the command line, in `kind.yaml`
   and in templates: `name=billing` is `{{.name}}`. A key the kind does not declare is a refusal.
+- `-values <file>` reads parameters from a JSON or YAML mapping, or from stdin with `-values -`:
+  numbers and booleans as text, lists as lists. A key given both there and on the command line is
+  a refusal.
 - `-dry-run` plans everything and prints the plan as a tree of kinds with the files each creates
   and updates; nothing is written.
 - `-json` prints the result, the plan or the refusals as one JSON document on stdout.
@@ -139,6 +144,32 @@ Unknown fields are refusals, with the file and line.
 
 `project`, `item`, `index` and `at` are not parameter names: templates and examples use them.
 
+### data
+
+Values read when the kind is applied, for its templates and its include fields — from a schema, an
+API, a database, another tool:
+
+```yaml
+data:
+  schema:
+    run: [./scripts/schema.sh, "{{.name}}"]
+    timeout: 30s
+  fields:
+    file: schemas/{{snake .name}}.yaml
+```
+
+| Field | Meaning |
+|---|---|
+| `run` | templates: a command and its arguments. It runs in the project root, with `STC_PROJECT` (the project root) and `STC_AT` (where the kind is applied) in its environment; a command with a `/` is from the project root, any other from `PATH`. Its output must be JSON or YAML. |
+| `file` | template: a JSON or YAML file, from the project root |
+| `timeout` | how long the command may run, `1m` by default |
+
+A data is `{{.<name>}}` — `{{range .fields}}{{.name}} {{.type}}{{end}}` — and `each` of an include
+can go over a data that is a list, with each item as `{{.item}}`. Data are read in order, after the
+parameters, so a data's `run` and `file` can use the parameters and the data before it. A data
+command only reads: it runs in `-dry-run` and `stc check` too. A command that fails, runs too long
+or prints no JSON or YAML is a refusal with the first line of its stderr.
+
 ### include
 
 Kinds applied with this one, after its own templates, in order.
@@ -148,7 +179,7 @@ Kinds applied with this one, after its own templates, in order.
 | `kind` | the included kind |
 | `at` | template: where it is applied, relative to where this kind is applied; `.` by default |
 | `with` | templates: the parameters the included kind gets; nothing else is passed down but `.project` |
-| `each` | a `list` parameter: the include is applied once per item, with `{{.item}}` and `{{.index}}` (from 1) in `at`, `with` and `if` |
+| `each` | a `list` parameter or a data that is a list: the include is applied once per item, with `{{.item}}` and `{{.index}}` (from 1) in `at`, `with` and `if` |
 | `if` | template: the include is applied when it gives `true`, left out when `false` |
 
 The included kind checks its parameters as on the command line: its `params` are its contract,
@@ -171,6 +202,10 @@ value gives is a refusal.
 
 A template whose path gives an empty file name is left out, so a file can depend on a parameter:
 `{{if eq .db "postgres"}}store.go{{end}}.tmpl`.
+
+Every template has the partials of `.stc/partials/` by name, their path without `.tmpl`:
+`{{template "go/header" .}}` executes `.stc/partials/go/header.tmpl` with the values of the
+template that calls it. A partial that does not parse is a refusal of every run.
 
 ### Creating files
 

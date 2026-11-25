@@ -18,9 +18,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -36,8 +38,9 @@ Applies the kinds of the project in .stc/kinds/: creates files and inserts text 
 files at stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
 
 commands:
-  new <kind> [-at <dir>] [-dry-run] [-json] [key=value ...]
-                    apply a kind at the project root, or at <dir>
+  new <kind> [-at <dir>] [-values <file>] [-dry-run] [-json] [key=value ...]
+                    apply a kind at the project root, or at <dir>; -values reads
+                    parameters from a JSON or YAML file, or from stdin for -
   list [-json]      list the kinds
   show <kind> [-json]
                     show the parameters, includes and examples of a kind
@@ -59,6 +62,12 @@ commands:
 	msgSchemaUnknown      = "stc: no schema %q: write stc schema kind or stc schema config"
 	msgNoWorkingDirectory = "stc: the current directory cannot be read: %s"
 	msgNoProject          = "stc: no .stc directory in %q or its parents: create .stc/kinds/<kind>/kind.yaml in the project root"
+	msgValuesUnreadable   = "stc: -values %q cannot be read: %s"
+	msgValuesInvalid      = "stc: -values %q is not JSON or YAML: %s"
+	msgValuesNotMapping   = "stc: -values %q is not a mapping of parameters to values"
+	msgValuesShape        = "stc: -values %q: value of %q is neither text, a number, true or false, nor a list of them"
+	msgValuesItem         = "stc: -values %q: an item of %q is empty or has a comma, which a list item cannot have"
+	msgValuesTwice        = "stc: key %q is given in -values and on the command line: keep one value"
 
 	// The files of .stc/.
 	msgFileUnreadable      = "stc: %s cannot be read: %s"
@@ -77,8 +86,13 @@ commands:
 	msgChoiceInvalid       = "stc: %s: parameter %q: choice %q: %s"
 	msgDefaultInvalid      = "stc: %s: parameter %q: default: %s"
 	msgIncludeWithoutKind  = "stc: %s: include has no kind: add kind: <kind>"
-	msgEachNotList         = "stc: %s: each %q is not a list parameter of the kind: declare it with type: list"
+	msgEachNotList         = "stc: %s: each %q is neither a list parameter nor a data of the kind: declare it with type: list"
 	msgFieldParse          = "stc: %s: %s does not parse: %s"
+	msgPartialParse        = "stc: %s does not parse: %s"
+	msgDataNameInvalid     = "stc: %s: data %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgDataNameTaken       = "stc: %s: data %q has the name of a parameter or of %s"
+	msgDataSource          = "stc: %s: data %q needs either run or file"
+	msgDataTimeoutInvalid  = "stc: %s: data %q: timeout %q is not a positive duration such as 30s"
 	msgWithKeyInvalid      = "stc: %s: with key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
 
 	// What is wrong with a value, after "parameter %q: " or "default: ".
@@ -96,6 +110,14 @@ commands:
 	msgParamControl         = "value of parameter %q has a control character or is not UTF-8"
 	msgInInclude            = "include %d: %s"
 	msgCycle                = "kind %q includes itself: %s"
+	msgEachNotListValue     = "include %d: each %q is not a list"
+	msgDataRunFailed        = "data %q: %s failed: %s"
+	msgDataTimeout          = "data %q: %s did not finish in %s"
+	msgDataEmpty            = "data %q: %s gives no output: it must print JSON or YAML"
+	msgDataNotJSON          = "data %q: the output of %s is not JSON or YAML: %s"
+	msgDataFileOutside      = "data %q: file %q is outside the project: a path must be relative, without .. and empty parts"
+	msgDataFileUnreadable   = "data %q: file %q cannot be read: %s"
+	msgDataFileNotJSON      = "data %q: file %q is not JSON or YAML: %s"
 	msgIfNotBool            = "include %d: if gives neither true nor false"
 	msgAtInvalid            = "include %d: at gives a path outside the place the kind is applied: a path must be relative, without .. and empty parts"
 	msgKindEmpty            = "kind has no templates and no includes: add *.tmpl files to %s"
@@ -226,6 +248,7 @@ func exitOfFlags(err error) int {
 func runNew(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("new", flag.ContinueOnError)
 	at := flags.String("at", "", "directory the kind is applied at")
+	valuesFile := flags.String("values", "", "JSON or YAML file of parameters, - for stdin")
 	dryRun := flags.Bool("dry-run", false, "plan and print the plan, write nothing")
 	asJSON := flags.Bool("json", false, "print the result as JSON")
 	positional, err := parseFlags(flags, args, stdout, stderr)
@@ -238,7 +261,7 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	if len(refusals) > 0 {
 		return report.refuse(refusals)
 	}
-	command, refusals := readNewCommand(current, positional, *at)
+	command, refusals := readNewCommand(current, positional, *at, *valuesFile)
 	command.dryRun, command.json = *dryRun, *asJSON
 	if len(refusals) > 0 {
 		return report.refuse(refusals)
@@ -252,7 +275,7 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	if len(refusals) > 0 {
 		return report.refuse(refusals)
 	}
-	plan, refusals := buildPlan(current.root, tree)
+	plan, refusals := buildPlan(current, tree)
 	if len(refusals) > 0 {
 		return report.refuse(refusals)
 	}
@@ -269,8 +292,8 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	return exitSuccess
 }
 
-// readNewCommand reads the kind, -at and key=value values of new.
-func readNewCommand(current *project, positional []string, at string) (newCommand, []string) {
+// readNewCommand reads the kind, -at, -values and key=value values of new.
+func readNewCommand(current *project, positional []string, at, valuesFile string) (newCommand, []string) {
 	command := newCommand{at: "."}
 	var refusals []string
 	if len(positional) == 0 || strings.Contains(positional[0], "=") {
@@ -290,8 +313,20 @@ func readNewCommand(current *project, positional []string, at string) (newComman
 	}
 
 	values, valueRefusals := readValues(positional)
+	refusals = append(refusals, valueRefusals...)
+	if valuesFile != "" {
+		fileValues, fileRefusals := readValuesFile(valuesFile)
+		refusals = append(refusals, fileRefusals...)
+		for _, key := range slices.Sorted(maps.Keys(fileValues)) {
+			if _, given := values[key]; given {
+				refusals = append(refusals, fmt.Sprintf(msgValuesTwice, key))
+				continue
+			}
+			values[key] = fileValues[key]
+		}
+	}
 	command.values = values
-	return command, append(refusals, valueRefusals...)
+	return command, refusals
 }
 
 // noKindArgument gives the refusal of a command without its kind.

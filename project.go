@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -22,6 +23,7 @@ const (
 	projectDirectory = ".stc"
 	configFile       = "config.yaml"
 	kindsDirectory   = "kinds"
+	partialsDir      = "partials"
 	manifestFile     = "kind.yaml"
 )
 
@@ -41,9 +43,10 @@ var reservedKeys = []string{"project", "item", "index"}
 
 // project is the directory with .stc/ that a run works in, with its configuration.
 type project struct {
-	root   string            // directory on disk that holds .stc/
-	values map[string]string // values of config.yaml, {{.project.<key>}} in templates
-	kinds  map[string]*kind  // kinds loaded so far, by name
+	root     string            // directory on disk that holds .stc/
+	values   map[string]string // values of config.yaml, {{.project.<key>}} in templates
+	partials map[string]string // texts of .stc/partials/, by name: path without .tmpl
+	kinds    map[string]*kind  // kinds loaded so far, by name
 }
 
 // findProject gives the nearest directory from directory up that has .stc/, or "".
@@ -77,6 +80,11 @@ func openProject() (*project, []string) {
 	}
 
 	current := &project{root: root, values: map[string]string{}, kinds: map[string]*kind{}}
+	partials, refusals := readPartials(root)
+	if len(refusals) > 0 {
+		return nil, refusals
+	}
+	current.partials = partials
 	source, err := os.ReadFile(filepath.Join(root, projectDirectory, configFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return current, nil
@@ -90,7 +98,6 @@ func openProject() (*project, []string) {
 		return nil, []string{refusal}
 	}
 
-	var refusals []string
 	for _, key := range slices.Sorted(maps.Keys(config.Values)) {
 		if !keyPattern.MatchString(key) {
 			refusals = append(refusals, fmt.Sprintf(msgConfigKeyInvalid, displayPath, key))
@@ -99,6 +106,35 @@ func openProject() (*project, []string) {
 		current.values[key] = config.Values[key]
 	}
 	return current, refusals
+}
+
+// readPartials reads the templates of .stc/partials/ by name, and refuses one that does not parse.
+func readPartials(root string) (map[string]string, []string) {
+	directory := filepath.Join(root, projectDirectory, partialsDir)
+	if _, err := os.Stat(directory); errors.Is(err, fs.ErrNotExist) {
+		return map[string]string{}, nil
+	}
+	templatePaths, err := listTemplates(directory)
+	if err != nil {
+		return nil, []string{fmt.Sprintf(msgFileUnreadable, projectDirectory+"/"+partialsDir, err.Error())}
+	}
+	partials := map[string]string{}
+	var refusals []string
+	for _, templatePath := range templatePaths {
+		displayPath := projectDirectory + "/" + partialsDir + "/" + templatePath
+		source, err := os.ReadFile(filepath.Join(directory, filepath.FromSlash(templatePath)))
+		if err != nil {
+			refusals = append(refusals, fmt.Sprintf(msgFileUnreadable, displayPath, err.Error()))
+			continue
+		}
+		name := strings.TrimSuffix(templatePath, templateSuffix)
+		if _, err := parseTemplate(name, string(source), nil); err != nil {
+			refusals = append(refusals, fmt.Sprintf(msgPartialParse, displayPath, err.Error()))
+			continue
+		}
+		partials[name] = string(source)
+	}
+	return partials, refusals
 }
 
 // kindNames gives the names of the kinds of the project in name order: the directories in
@@ -138,6 +174,7 @@ type kind struct {
 	displayPath string // of kind.yaml, as refusals name it
 	manifest    manifest
 	paramOrder  []string // parameter names in the order kind.yaml declares them
+	dataOrder   []string // data names in the order kind.yaml declares them
 	lines       *yaml.Node
 }
 
@@ -145,6 +182,7 @@ type kind struct {
 type manifest struct {
 	Description string               `yaml:"description"`
 	Params      map[string]paramSpec `yaml:"params"`
+	Data        map[string]dataSpec  `yaml:"data"`
 	Include     []includeSpec        `yaml:"include"`
 	Next        string               `yaml:"next"`
 	Examples    []map[string]string  `yaml:"examples"`
@@ -156,6 +194,13 @@ type paramSpec struct {
 	Type    string   `yaml:"type"`
 	Choices []string `yaml:"choices"`
 	Default *string  `yaml:"default"`
+}
+
+// dataSpec is one data of kind.yaml: values read from a command's output or from a file.
+type dataSpec struct {
+	Run     []string `json:"run,omitempty"     yaml:"run"`
+	File    string   `json:"file,omitempty"    yaml:"file"`
+	Timeout string   `json:"timeout,omitempty" yaml:"timeout"`
 }
 
 // includeSpec is one include of kind.yaml.
@@ -204,7 +249,8 @@ func (current *project) loadKind(name string) (*kind, []string) {
 	if err := yaml.Unmarshal(source, &document); err == nil && len(document.Content) > 0 {
 		loaded.lines = document.Content[0]
 	}
-	loaded.paramOrder = loaded.keysInOrder("params")
+	loaded.paramOrder = loaded.keysInOrder("params", slices.Sorted(maps.Keys(loaded.manifest.Params)))
+	loaded.dataOrder = loaded.keysInOrder("data", slices.Sorted(maps.Keys(loaded.manifest.Data)))
 	if refusals := loaded.validate(); len(refusals) > 0 {
 		return nil, refusals
 	}
@@ -212,11 +258,12 @@ func (current *project) loadKind(name string) (*kind, []string) {
 	return loaded, nil
 }
 
-// keysInOrder gives the keys of the mapping at field of kind.yaml in the order they are written.
-func (loaded *kind) keysInOrder(field string) []string {
+// keysInOrder gives the keys of the mapping at field of kind.yaml in the order they are written,
+// or sorted when the order cannot be read.
+func (loaded *kind) keysInOrder(field string, sorted []string) []string {
 	mapping := loaded.node(field)
 	if mapping == nil || mapping.Kind != yaml.MappingNode {
-		return slices.Sorted(maps.Keys(loaded.manifest.Params))
+		return sorted
 	}
 	var keys []string
 	for index := 0; index+1 < len(mapping.Content); index += 2 {
@@ -253,12 +300,24 @@ func (loaded *kind) node(path ...any) *yaml.Node {
 	return current
 }
 
-// at gives the position "path:line" of the node at path, or the path alone when it has none.
+// at gives the position "path:line" of the field at path, the line of its key when the path ends
+// in one, or the path alone when kind.yaml has no such field.
 func (loaded *kind) at(path ...any) string {
-	if found := loaded.node(path...); found != nil {
-		return fmt.Sprintf("%s:%d", loaded.displayPath, found.Line)
+	found := loaded.node(path...)
+	if found == nil {
+		return loaded.displayPath
 	}
-	return loaded.displayPath
+	line := found.Line
+	if key, isKey := path[len(path)-1].(string); isKey {
+		if mapping := loaded.node(path[:len(path)-1]...); mapping != nil && mapping.Kind == yaml.MappingNode {
+			for index := 0; index+1 < len(mapping.Content); index += 2 {
+				if mapping.Content[index].Value == key {
+					line = mapping.Content[index].Line
+				}
+			}
+		}
+	}
+	return fmt.Sprintf("%s:%d", loaded.displayPath, line)
 }
 
 // validate checks what kind.yaml declares, before any value is given.
@@ -299,31 +358,69 @@ func (loaded *kind) validate() []string {
 		}
 	}
 
+	refusals = append(refusals, loaded.validateData()...)
+
 	for index, include := range loaded.manifest.Include {
 		position := loaded.at("include", index)
 		if include.Kind == "" {
 			refusals = append(refusals, fmt.Sprintf(msgIncludeWithoutKind, position))
 		}
 		if include.Each != "" {
-			if spec, declared := loaded.manifest.Params[include.Each]; !declared || spec.paramType() != typeList {
+			spec, isParam := loaded.manifest.Params[include.Each]
+			_, isData := loaded.manifest.Data[include.Each]
+			if !(isParam && spec.paramType() == typeList) && !isData {
 				refusals = append(refusals, fmt.Sprintf(msgEachNotList, loaded.at("include", index, "each"), include.Each))
 			}
 		}
 		for _, field := range []struct{ name, text string }{{"at", include.At}, {"if", include.If}} {
-			if _, err := parseTemplate(field.name, field.text); err != nil {
+			if _, err := parseTemplate(field.name, field.text, nil); err != nil {
 				refusals = append(refusals, fmt.Sprintf(msgFieldParse, loaded.at("include", index, field.name), field.name, err.Error()))
 			}
 		}
 		for _, key := range slices.Sorted(maps.Keys(include.With)) {
 			if !keyPattern.MatchString(key) {
 				refusals = append(refusals, fmt.Sprintf(msgWithKeyInvalid, loaded.at("include", index, "with", key), key))
-			} else if _, err := parseTemplate(key, include.With[key]); err != nil {
+			} else if _, err := parseTemplate(key, include.With[key], nil); err != nil {
 				refusals = append(refusals, fmt.Sprintf(msgFieldParse, loaded.at("include", index, "with", key), "with."+key, err.Error()))
 			}
 		}
 	}
-	if _, err := parseTemplate("next", loaded.manifest.Next); err != nil {
+	if _, err := parseTemplate("next", loaded.manifest.Next, nil); err != nil {
 		refusals = append(refusals, fmt.Sprintf(msgFieldParse, loaded.at("next"), "next", err.Error()))
+	}
+	return refusals
+}
+
+// validateData checks the data of kind.yaml: names, one source each, templates that parse and a
+// timeout that is a duration.
+func (loaded *kind) validateData() []string {
+	var refusals []string
+	for _, name := range loaded.dataOrder {
+		spec := loaded.manifest.Data[name]
+		position := loaded.at("data", name)
+		_, isParam := loaded.manifest.Params[name]
+		switch {
+		case !keyPattern.MatchString(name):
+			refusals = append(refusals, fmt.Sprintf(msgDataNameInvalid, position, name))
+			continue
+		case isParam || slices.Contains(reservedKeys, name):
+			refusals = append(refusals, fmt.Sprintf(msgDataNameTaken, position, name, strings.Join(reservedKeys, ", ")))
+			continue
+		case (len(spec.Run) == 0) == (spec.File == ""):
+			refusals = append(refusals, fmt.Sprintf(msgDataSource, position, name))
+			continue
+		}
+		if spec.Timeout != "" {
+			if timeout, err := time.ParseDuration(spec.Timeout); err != nil || timeout <= 0 {
+				refusals = append(refusals, fmt.Sprintf(msgDataTimeoutInvalid, loaded.at("data", name, "timeout"), name, spec.Timeout))
+			}
+		}
+		for _, text := range append(slices.Clone(spec.Run), spec.File) {
+			if _, err := parseTemplate(name, text, nil); err != nil {
+				refusals = append(refusals, fmt.Sprintf(msgFieldParse, position, "data."+name, err.Error()))
+				break
+			}
+		}
 	}
 	return refusals
 }

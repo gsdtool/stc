@@ -18,8 +18,9 @@ import (
 	"testing/fstest"
 )
 
-// stcBinary is stc built once for all tests.
-var stcBinary string
+// stcBinary is stc built once for all tests, and helperBinary the data command of
+// testdata/datahelper.
+var stcBinary, helperBinary string
 
 func TestMain(main *testing.M) {
 	directory, err := os.MkdirTemp("", "stc-test-")
@@ -27,13 +28,16 @@ func TestMain(main *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	stcBinary = filepath.Join(directory, "stc")
+	suffix := ""
 	if runtime.GOOS == "windows" {
-		stcBinary += ".exe"
+		suffix = ".exe"
 	}
-	if output, err := exec.Command("go", "build", "-o", stcBinary, ".").CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "build stc: %v\n%s", err, output)
-		os.Exit(1)
+	stcBinary, helperBinary = filepath.Join(directory, "stc"+suffix), filepath.Join(directory, "datahelper"+suffix)
+	for _, build := range [][]string{{stcBinary, "."}, {helperBinary, "./testdata/datahelper"}} {
+		if output, err := exec.Command("go", "build", "-o", build[0], build[1]).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "build %s: %v\n%s", build[1], err, output)
+			os.Exit(1)
+		}
 	}
 	code := main.Run()
 	_ = os.RemoveAll(directory)
@@ -72,8 +76,15 @@ func (fixture fixture) run(args ...string) outcome {
 // runIn runs stc with args in the directory at slash path under the project root.
 func (fixture fixture) runIn(directory string, args ...string) outcome {
 	fixture.test.Helper()
+	return fixture.runWith(directory, "", args...)
+}
+
+// runWith runs stc with args and stdin in the directory at slash path under the project root.
+func (fixture fixture) runWith(directory, stdin string, args ...string) outcome {
+	fixture.test.Helper()
 	command := exec.CommandContext(fixture.test.Context(), stcBinary, args...)
 	command.Dir = filepath.Join(fixture.root, filepath.FromSlash(directory))
+	command.Stdin = strings.NewReader(stdin)
 	var stdout, stderr strings.Builder
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
@@ -94,6 +105,16 @@ func (fixture fixture) read(slashPath string) string {
 		fixture.test.Fatal(err)
 	}
 	return string(content)
+}
+
+// resolvedRoot gives the project root as stc sees it, with symbolic links resolved.
+func (fixture fixture) resolvedRoot() string {
+	fixture.test.Helper()
+	root, err := filepath.EvalSymlinks(fixture.root)
+	if err != nil {
+		fixture.test.Fatal(err)
+	}
+	return root
 }
 
 // write puts content into the file at slash path under the project root, creating its directories.

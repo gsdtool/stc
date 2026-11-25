@@ -40,6 +40,26 @@ const kindSchema = `{
         }
       }
     },
+    "data": {
+      "type": "object",
+      "description": "Values read when the kind is applied, in order: the JSON or YAML output of a command, or a file. A data is {{.<name>}} in templates and in include fields.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$", "not": { "enum": ["project", "item", "index"] } },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "run": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" },
+            "description": "Templates: the command and its arguments, run in the project root; a command with a / is from the project root."
+          },
+          "file": { "type": "string", "description": "Template: a JSON or YAML file, from the project root." },
+          "timeout": { "type": "string", "description": "How long the command may run, such as 30s; 1m by default." }
+        },
+        "oneOf": [{ "required": ["run"] }, { "required": ["file"] }]
+      }
+    },
     "include": {
       "type": "array",
       "description": "Kinds applied with this one, in order, after its own templates.",
@@ -50,7 +70,7 @@ const kindSchema = `{
         "properties": {
           "kind": { "type": "string", "description": "The included kind." },
           "at": { "type": "string", "description": "Template: where the kind is applied, relative to where this kind is applied." },
-          "each": { "type": "string", "description": "A list parameter: the include is applied once per item, with {{.item}} and {{.index}}." },
+          "each": { "type": "string", "description": "A list parameter or a data that is a list: the include is applied once per item, with {{.item}} and {{.index}}." },
           "if": { "type": "string", "description": "Template: the include is applied when it gives true." },
           "with": {
             "type": "object",

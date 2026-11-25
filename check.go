@@ -36,7 +36,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		kinds = append(kinds, loaded)
-		refusals = append(refusals, checkTemplates(loaded)...)
+		refusals = append(refusals, checkTemplates(loaded, current.partials)...)
 		for index, include := range loaded.manifest.Include {
 			if include.Kind != "" && !slices.Contains(names, include.Kind) {
 				refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgInInclude, loaded.name, index+1, strings.TrimPrefix(current.unknownKind(include.Kind), "stc: ")))
@@ -70,7 +70,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 }
 
 // checkTemplates gives the refusals of the templates of a kind that do not parse, text or path.
-func checkTemplates(checked *kind) []string {
+func checkTemplates(checked *kind, partials map[string]string) []string {
 	templatePaths, err := listTemplates(checked.directory)
 	if err != nil {
 		return []string{fmt.Sprintf("stc: %s: "+msgTemplatesUnreadable, checked.name, err.Error())}
@@ -84,7 +84,7 @@ func checkTemplates(checked *kind) []string {
 			continue
 		}
 		for _, text := range []string{string(source), strings.TrimSuffix(templatePath, templateSuffix)} {
-			if _, err := parseTemplate(templatePath, text); err != nil {
+			if _, err := parseTemplate(templatePath, text, partials); err != nil {
 				refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgParse, checked.name, subject, err.Error()))
 				break
 			}
@@ -156,6 +156,6 @@ func (current *project) planExample(checked *kind, example map[string]string) []
 	if len(refusals) > 0 {
 		return refusals
 	}
-	_, refusals = buildPlan(current.root, tree)
+	_, refusals = buildPlan(current, tree)
 	return refusals
 }

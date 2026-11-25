@@ -51,7 +51,8 @@ type writePlan struct {
 // planner builds the plan of a node tree. Each template sees what the templates before it planned:
 // an insert may go into a file created earlier in the same run.
 type planner struct {
-	root     string // project root on disk
+	root     string            // project root on disk
+	partials map[string]string // of the project
 	files    map[string]*plannedFile
 	updates  map[string]*plannedUpdate
 	refusals []string
@@ -59,8 +60,13 @@ type planner struct {
 
 // buildPlan plans the tree under top against the project at root. With any refusal nothing is to
 // be written.
-func buildPlan(root string, top *node) (writePlan, []string) {
-	current := &planner{root: root, files: map[string]*plannedFile{}, updates: map[string]*plannedUpdate{}}
+func buildPlan(current *project, top *node) (writePlan, []string) {
+	planning := &planner{root: current.root, partials: current.partials, files: map[string]*plannedFile{}, updates: map[string]*plannedUpdate{}}
+	return planning.plan(top)
+}
+
+// plan plans the tree under top.
+func (current *planner) plan(top *node) (writePlan, []string) {
 	current.planNode(top)
 
 	plan := writePlan{top: top}
@@ -83,7 +89,7 @@ func (current *planner) planNode(planned *node) {
 		return
 	}
 
-	next, problem := execute("next", "next", planned.kind.manifest.Next, planned.data)
+	next, problem := execute("next", "next", planned.kind.manifest.Next, planned.data, current.partials)
 	if problem != "" {
 		current.refusals = append(current.refusals, planned.refusal("%s", problem))
 	}
@@ -136,11 +142,11 @@ func (current *planner) readTemplate(planned *node, templatePath, pathTemplate s
 	if err != nil {
 		return "", "", false, fmt.Sprintf(msgTemplateUnreadable, templatePath, err.Error())
 	}
-	text, problem := execute(subject, templatePath, string(source), planned.data)
+	text, problem := execute(subject, templatePath, string(source), planned.data, current.partials)
 	if problem != "" {
 		return "", "", false, problem
 	}
-	relative, problem := execute(subject, templatePath, pathTemplate, planned.data)
+	relative, problem := execute(subject, templatePath, pathTemplate, planned.data, current.partials)
 	if problem != "" {
 		return "", "", false, problem
 	}
@@ -192,20 +198,25 @@ var templateFunctions = template.FuncMap{
 	"join":  strings.Join,
 }
 
-// parseTemplate parses text as a template with the functions of stc. Its error is told without
-// the "template: " text/template puts first.
-func parseTemplate(name, text string) (*template.Template, error) {
-	parsed, err := template.New(name).Option("missingkey=error").Funcs(templateFunctions).Parse(text)
-	if err != nil {
+// parseTemplate parses text as a template with the functions of stc and the partials, which it
+// can execute by name. Its error is told without the "template: " text/template puts first.
+func parseTemplate(name, text string, partials map[string]string) (*template.Template, error) {
+	parsed := template.New(name).Option("missingkey=error").Funcs(templateFunctions)
+	for _, partial := range slices.Sorted(maps.Keys(partials)) {
+		if _, err := parsed.New(partial).Parse(partials[partial]); err != nil {
+			return nil, errors.New(strings.TrimPrefix(err.Error(), "template: "))
+		}
+	}
+	if _, err := parsed.Parse(text); err != nil {
 		return nil, errors.New(strings.TrimPrefix(err.Error(), "template: "))
 	}
 	return parsed, nil
 }
 
-// execute gives text run as a template named name with data, or the problem of its failure, told
-// of subject.
-func execute(subject, name, text string, data map[string]any) (string, string) {
-	parsed, err := parseTemplate(name, text)
+// execute gives text run as a template named name with data and the partials, or the problem of
+// its failure, told of subject.
+func execute(subject, name, text string, data map[string]any, partials map[string]string) (string, string) {
+	parsed, err := parseTemplate(name, text, partials)
 	if err != nil {
 		return "", fmt.Sprintf(msgParse, subject, err.Error())
 	}

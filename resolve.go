@@ -46,9 +46,28 @@ func (current *project) resolve(k *kind, given map[string]string, base, label, p
 	}
 	resolved.values = values
 	resolved.data = templateData(values, current.values)
+	for _, name := range k.dataOrder {
+		value, problem := current.loadData(resolved, name, k.manifest.Data[name])
+		if problem != "" {
+			refusals = append(refusals, resolved.refusal("%s", problem))
+			continue
+		}
+		resolved.data[name] = value
+	}
+	if len(refusals) > 0 {
+		return resolved, refusals
+	}
 
 	for index, include := range k.manifest.Include {
 		number := index + 1
+		items := []any{nil}
+		if include.Each != "" {
+			var isList bool
+			if items, isList = listItems(resolved.data[include.Each]); !isList {
+				refusals = append(refusals, resolved.refusal(msgEachNotListValue, number, include.Each))
+				continue
+			}
+		}
 		included, loadRefusals := current.loadKind(include.Kind)
 		if len(loadRefusals) > 0 {
 			for _, line := range loadRefusals {
@@ -61,10 +80,6 @@ func (current *project) resolve(k *kind, given map[string]string, base, label, p
 			continue
 		}
 
-		items := []string{""}
-		if include.Each != "" {
-			items = values[include.Each].([]string)
-		}
 		for itemIndex, item := range items {
 			data := maps.Clone(resolved.data)
 			childLabel := include.Kind
@@ -86,7 +101,7 @@ func (current *project) resolve(k *kind, given map[string]string, base, label, p
 // resolves the included kind; it gives no node when if gives false.
 func (resolved *node) resolveInclude(current *project, number int, include includeSpec, included *kind, data map[string]any, label string, stack []string) (*node, []string) {
 	if include.If != "" {
-		condition, problem := execute(fmt.Sprintf("include %d if", number), "if", include.If, data)
+		condition, problem := execute(fmt.Sprintf("include %d if", number), "if", include.If, data, current.partials)
 		switch {
 		case problem != "":
 			return nil, []string{resolved.refusal("%s", problem)}
@@ -99,7 +114,7 @@ func (resolved *node) resolveInclude(current *project, number int, include inclu
 
 	at := "."
 	if include.At != "" {
-		rendered, problem := execute(fmt.Sprintf("include %d at", number), "at", include.At, data)
+		rendered, problem := execute(fmt.Sprintf("include %d at", number), "at", include.At, data, current.partials)
 		if problem != "" {
 			return nil, []string{resolved.refusal("%s", problem)}
 		}
@@ -114,7 +129,7 @@ func (resolved *node) resolveInclude(current *project, number int, include inclu
 	given := map[string]string{}
 	var refusals []string
 	for _, key := range slices.Sorted(maps.Keys(include.With)) {
-		value, problem := execute(fmt.Sprintf("include %d with.%s", number, key), key, include.With[key], data)
+		value, problem := execute(fmt.Sprintf("include %d with.%s", number, key), key, include.With[key], data, current.partials)
 		if problem != "" {
 			refusals = append(refusals, resolved.refusal("%s", problem))
 			continue
@@ -167,6 +182,22 @@ func (resolved *node) resolveParams(given map[string]string, parent string) (map
 		values[name] = typedValue(spec, value)
 	}
 	return values, refusals
+}
+
+// listItems gives the items of a list parameter or of a data that is a list.
+func listItems(value any) ([]any, bool) {
+	switch typed := value.(type) {
+	case []string:
+		items := make([]any, 0, len(typed))
+		for _, item := range typed {
+			items = append(items, item)
+		}
+		return items, true
+	case []any:
+		return typed, true
+	default:
+		return nil, false
+	}
 }
 
 // typedValue gives a checked value as templates see it.

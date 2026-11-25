@@ -1,6 +1,6 @@
 # stc design: recipes
 
-Status: **phase 1 implemented**; README.md is its reference. This document keeps the reasoning
+Status: **phases 1 and 2 implemented**; README.md is their reference. This document keeps the reasoning
 and the later phases, specified only far enough to show that phase 1 does not block them.
 
 ## Goal
@@ -215,10 +215,11 @@ Exit codes stay: 0 success, 1 refusal, 2 failed write. 3 is reserved for phase 3
 
 ## Later phases
 
-- **Phase 2, data and partials.** `data:` in `kind.yaml`: commands run in the resolve stage whose
-  JSON stdout becomes values (`{{range .schema.fields}}`), read-only by contract; `-values <file>`
-  for the same from a file or stdin. `.stc/partials/*.tmpl`, usable in every kind as
-  `{{template "header" .}}`.
+- **Phase 2, data and partials** (implemented). `data:` in `kind.yaml`: a command's JSON or YAML
+  output, or a file, read in the resolve stage after the parameters, read-only by contract
+  (`{{range .schema.fields}}`); `each` can go over a data list. `-values <file|->` gives the
+  parameters themselves from JSON or YAML. `.stc/partials/**/*.tmpl`, usable in every template as
+  `{{template "go/header" .}}`.
 - **Phase 3, after steps.** `after:` in `kind.yaml`: commands run once each, in plan order, after a
   successful write (`go mod tidy`, `npm install`), printed before they run, skipped with
   `-no-run`. A failed command keeps the files and exits 3, naming the command that failed and the

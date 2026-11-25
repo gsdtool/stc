@@ -35,7 +35,8 @@ stops the run before the next:
 3. `loadKind` (project.go) — strict YAML decode (unknown fields refused, decoder errors reworded with
    line numbers), then `validate` of params and includes.
 4. `resolve` (resolve.go) — builds the `node` tree depth-first: params checked against each kind's
-   manifest, `if`/`at`/`each`/`with` executed, cycles refused. Each node has its `chain`
+   manifest, then `data` loaded in order (data.go: command output or file, JSON/YAML), then
+   `if`/`at`/`each`/`with` executed, cycles refused. Each node has its `chain`
    (`module > domain (1 of 2)`) that prefixes its refusals.
 5. `buildPlan` (plan.go) — `planner` walks the tree: a node's templates in path order, then its children.
    Each template sees what was planned before it (`planner.files`/`updates`), so an insert (insert.go)
@@ -45,7 +46,8 @@ stops the run before the next:
 
 Exit codes: `0` success, `1` refusal (disk unchanged — this invariant is why every check lives before
 the write), `2` failed write (undone). check.go runs static checks plus each kind's examples through
-resolve and plan; output.go prints text and `-json`; schema.go holds the JSON Schemas; names.go the
+resolve and plan; output.go prints text and `-json`; data.go also reads `-values`; partials of
+`.stc/partials/` are read by `openProject` and passed to every `parseTemplate`; schema.go holds the JSON Schemas; names.go the
 template functions.
 
 ## Conventions
@@ -56,6 +58,8 @@ template functions.
   `newFixture` copies an `fs.FS` (with `.stc/…`, see `kindK`/`withKind`) into a project directory and
   runs stc there. Assert on stdout/stderr/exit code and `snapshot`/`assertUnchanged` for refusals. Test
   names follow `TestStc_<Command>_<Situation>_<Outcome>`; refusal lines are asserted literally.
+  `testdata/datahelper` is a data command built by `TestMain` (`helperBinary`), so data tests need
+  no shell.
 - `examples/project` is a separate Go module (own `go.mod`), so `./...` excludes it; `example_test.go`
   runs `stc check` and its kinds on a copy and `go run`s the result.
 - `.gitattributes` forces LF: tests compare bytes.
