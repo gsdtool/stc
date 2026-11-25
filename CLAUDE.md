@@ -8,8 +8,8 @@ A scaffolding CLI (Go, standard library only, single `main` package): from `<tem
 and `KEY=VALUE` arguments it creates new files (`<path>.tmpl`), inserts text into existing files above
 a `stc:<anchor>` marker line (`<path>@<anchor>.tmpl`), then prints the executed `NEXT.md.tmpl`. It must
 stay project-agnostic: no paths, names or kinds hard-coded. README.md is the spec of user-facing
-behavior (flags, template naming, functions, output lines, exit codes) — keep it and CHANGELOG.md in
-sync with any behavior change.
+behavior (flags, template naming, functions, output lines, exit codes) — keep it in sync with any
+behavior change. No CHANGELOG or CONTRIBUTING files: the user removed them.
 
 GitHub is only a code host: do not add CI workflows or release automation.
 

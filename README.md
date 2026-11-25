@@ -151,10 +151,6 @@ the first word starts with a letter; any other value is a refusal.
 
 Values are never printed in error lines.
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
-
 ## Name
 
 stc is named after the Standard Template Constructs of the Warhammer 40,000 setting: ancient
