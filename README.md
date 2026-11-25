@@ -1,127 +1,210 @@
 # stc
 
-stc, the Standard Template Construct, is a scaffolding tool for any project. From a directory of
-templates and a few `KEY=VALUE` values it creates new files, inserts text into existing files at
-marker lines, and prints what is left to do by hand.
+stc, the Standard Template Construct, keeps the standard of a project as recipes, and applies one
+with a single command, in any language. A recipe — a *kind* — declares its parameters, chooses its
+files from them, inserts into the files it must register in, and builds on other kinds, so every
+part of the standard has one source.
+
+```console
+$ stc new module name=billing db=postgres domains=invoice,payment
+created internal/billing/invoice/entity.go
+created internal/billing/module.go
+created internal/billing/payment/entity.go
+created internal/billing/store.go
+
+module:
+  Register Billing in cmd/server/main.go.
+```
 
 stc is safe to run on code written by hand:
 
 - it never overwrites a file, and inserts only at a marker you put in the file;
-- it checks everything first, so a refused run changes nothing on disk;
+- it checks everything first, the whole tree of kinds, so a refused run changes nothing on disk;
 - a failed write undoes the changes of the run.
 
 stc knows nothing about the project that calls it: every path, name and kind comes from the
-templates directory and the command line. It is a single binary with no dependencies.
-
-```console
-$ stc -templates templates KIND=command NAME=say_goodbye
-updated commands.go
-created say_goodbye.go
-
-Write the body of sayGoodbye in say_goodbye.go, then try it: go run . say_goodbye
-```
-
-[`examples/`](examples/) has this example with its templates, ready to try.
+project's `.stc/` directory and the command line.
 
 ## Install
 
-stc needs Go 1.26 or newer. Clone the repository, then, from its directory, either install stc into
-`$(go env GOBIN)` (or `$(go env GOPATH)/bin`):
+stc needs Go 1.26 or newer. Clone the repository, then, from its directory:
 
 ```sh
-go install .
+go install .                # into $(go env GOBIN) or $(go env GOPATH)/bin
+go build -o <dir>/stc .     # or a binary where you want it
 ```
 
-or build the binary into a directory of your choice:
+## A project
 
-```sh
-go build -o <dir>/stc .
+```text
+shop/
+  .stc/
+    config.yaml                 optional: project-wide values
+    kinds/
+      module/
+        kind.yaml               the recipe
+        internal/{{snake .name}}/module.go.tmpl
+      domain/
+        kind.yaml
+        {{snake .name}}/entity.go.tmpl
+        module.go@domains.tmpl
 ```
 
-## Usage
+stc finds the project by walking up from the current directory to the first directory with
+`.stc/`. Output paths are relative to the project root, wherever stc runs, so the same command
+gives the same files from any subdirectory. A kind is a directory of `.stc/kinds/` with a
+`kind.yaml`; every `*.tmpl` under it is a template.
 
-```sh
-stc -templates <dir> [-out <dir>] KIND=<kind> [KEY=VALUE ...]
+`config.yaml` holds values every template sees as `{{.project.<key>}}`:
+
+```yaml
+values:
+  module_path: github.com/acme/shop
 ```
 
-- `-templates <dir>`: the templates directory, one subdirectory per kind. Required.
-- `-out <dir>`: the directory output paths start from; `.` by default. It must exist.
-- `-version`: print the version and exit. `-h` prints the help.
-- `KIND=<kind>` selects `<templates>/<kind>/`. stc treats every other key alike.
-- A key is an uppercase Latin letter followed by uppercase letters, digits and `_`. A key is given
-  once; a value has no control characters and is valid UTF-8.
+[`examples/project`](examples/project) is a small project with two kinds, ready to try.
+
+## Commands
+
+```text
+stc new <kind> [-at <dir>] [-dry-run] [-json] [key=value ...]
+stc list [-json]
+stc show <kind> [-json]
+stc check
+stc schema [kind|config]
+stc version | stc help
+```
+
+- `new` applies a kind at the project root, or at `-at <dir>`, resolved from the current
+  directory. Keys are lower case, `[a-z][a-z0-9_]*`, the same on the command line, in `kind.yaml`
+  and in templates: `name=billing` is `{{.name}}`. A key the kind does not declare is a refusal.
+- `-dry-run` plans everything and prints the plan as a tree of kinds with the files each creates
+  and updates; nothing is written.
+- `-json` prints the result, the plan or the refusals as one JSON document on stdout.
+- `list` lists the kinds; `show` prints a kind's parameters, includes and examples.
+- `check` checks every kind — `kind.yaml`, templates that parse, includes of kinds that exist, no
+  cycles — and plans each example against the project as it is, writing nothing.
+- `schema` prints the JSON Schema of `kind.yaml` or `config.yaml`, for editors and validators.
+
+## kind.yaml
+
+```yaml
+description: A domain module with its domains and wiring
+
+params:
+  name:
+    help: module name, e.g. billing
+    type: words
+  db:
+    help: storage of the module
+    choices: [postgres, none]
+    default: none
+  domains:
+    help: domains to create with the module, comma-separated
+    type: list
+    default: ""
+
+include:
+  - kind: domain
+    at: internal/{{snake .name}}
+    each: domains
+    with:
+      name: "{{.item}}"
+  - kind: store
+    if: '{{eq .db "postgres"}}'
+    at: internal/{{snake .name}}
+    with:
+      name: "{{.name}}"
+
+next: |
+  Register {{Camel .name}} in cmd/server/main.go.
+
+examples:
+  - name: billing
+    db: postgres
+    domains: invoice,payment
+  - name: audit
+```
+
+Unknown fields are refusals, with the file and line.
+
+### params
+
+| Field | Meaning |
+|---|---|
+| `help` | one line shown by `stc show` |
+| `type` | `string` (default): any text without control characters; `words`: words of Latin letters and digits, as for `snake` and `Camel`; `list`: comma-separated items, trimmed and not empty, a list in templates (`{{range .domains}}`); `bool`: `true` or `false`, a boolean in templates |
+| `choices` | the allowed values of a `string` or `words` parameter |
+| `default` | the value when the parameter is not given; a parameter without a default is required |
+
+`project`, `item`, `index` and `at` are not parameter names: templates and examples use them.
+
+### include
+
+Kinds applied with this one, after its own templates, in order.
+
+| Field | Meaning |
+|---|---|
+| `kind` | the included kind |
+| `at` | template: where it is applied, relative to where this kind is applied; `.` by default |
+| `with` | templates: the parameters the included kind gets; nothing else is passed down but `.project` |
+| `each` | a `list` parameter: the include is applied once per item, with `{{.item}}` and `{{.index}}` (from 1) in `at`, `with` and `if` |
+| `if` | template: the include is applied when it gives `true`, left out when `false` |
+
+The included kind checks its parameters as on the command line: its `params` are its contract,
+whoever calls it. A kind that includes itself, directly or through others, is a refusal. An
+included kind can be applied alone too: `stc new domain -at internal/billing name=refund`.
+
+### next and examples
+
+`next` is a template printed after a successful run, under the place of its kind in the tree.
+`examples` are parameter sets that `stc check` plans and `stc show` prints as commands; `at:` in an
+example says where it is applied.
 
 ## Templates
 
-A kind is a directory of `*.tmpl` files, each a Go [`text/template`](https://pkg.go.dev/text/template).
-The values are available by key in lower case: `MODULE=billing` is `{{.module}}`. A template that
-uses a key not given on the command line is a refusal that names the missing key.
+Every `*.tmpl` file of a kind is a Go [`text/template`](https://pkg.go.dev/text/template), and so
+is its path relative to the kind directory, without `.tmpl`. Paths are relative to where the kind
+is applied, so a kind does not know whether it runs alone or inside another. An output path must
+be relative, without `..` and empty parts. A template that uses a value no parameter or project
+value gives is a refusal.
 
-```text
-templates/
-└── usecase/
-    ├── internal/{{snake .module}}/usecase/{{snake .name}}.go.tmpl   creates a file
-    ├── internal/{{snake .module}}/wire.go@usecases.tmpl            inserts into a file
-    └── NEXT.md.tmpl                                                 printed at the end
-```
-
-The path of a template is a template too, executed with the same values. An output path is
-relative to `-out`, without `..` and empty parts.
-
-A `.go` output must parse as Go, otherwise the run is refused.
+A template whose path gives an empty file name is left out, so a file can depend on a parameter:
+`{{if eq .db "postgres"}}store.go{{end}}.tmpl`.
 
 ### Creating files
 
-A template named `<path>.tmpl` creates the file `<path>`. With `MODULE=billing NAME=open_invoice`
-the template `internal/{{snake .module}}/usecase/{{snake .name}}.go.tmpl` creates
-`internal/billing/usecase/open_invoice.go`. A file that already exists is a refusal, and two
-templates must not give the same file. A created `.go` file is written in `go/format` form.
+A template named `<path>.tmpl` creates the file `<path>`. A file that already exists is a refusal,
+and two templates, of any kinds in the tree, must not give the same file. A created `.go` file must
+parse as Go and is written in `go/format` form.
 
-### Inserting into existing files
+### Inserting into files
 
-A template named `<path>@<anchor>.tmpl` inserts its text into the existing file `<path>`, just
-above the one line that has the marker `stc:<anchor>`. The marker can be in any comment syntax, so
-stc works with any language:
+A template named `<path>@<anchor>.tmpl` inserts its text into the file `<path>`, just above the one
+line that has the marker `stc:<anchor>`. The marker can be in any comment syntax:
 
 ```go
-var usecases = []any{
-	NewCloseInvoice,
-	// stc:usecases
+var Domains = []string{
+	"invoice",
+	// stc:domains
 }
 ```
 
-With `internal/{{snake .module}}/wire.go@usecases.tmpl` holding `New{{Camel .name}},`, the run
-above gives:
-
-```go
-var usecases = []any{
-	NewCloseInvoice,
-	NewOpenInvoice,
-	// stc:usecases
-}
-```
-
-- The marker stays below everything inserted at it, so each run adds after the previous one.
+- The file is one that exists, or one a template before it in the same run creates: a module can
+  create `module.go` with the marker, and each of its domains insert into it.
+- The marker stays below everything inserted at it, so each insert lands after the previous one.
 - Write the text without the marker's indentation: every line that is not blank gets it. The lines
   end as the marker line does, LF or CRLF.
 - A text that is blank, as from `{{if}}` that is false, inserts nothing.
-- Several templates may insert into one file, at the same or different anchors, in template path
-  order.
 - An anchor is a Latin letter followed by letters, digits, `_` and `-`. A name with `@` that is not
-  followed by an anchor, such as `user@host.txt.tmpl`, is a template that creates a file.
-- A `.go` file that was in `go/format` form is formatted again; a Go file that was not keeps its
-  formatting, with only the new lines added.
+  followed by an anchor, such as `user@host.txt.tmpl`, creates a file.
+- A `.go` file that was in `go/format` form is formatted again; one that was not keeps its
+  formatting, with only the new lines added. The result must parse as Go.
 - The file keeps its permissions; it is replaced at once, so it is never left half-written.
 
-The run is refused, and nothing changes, when the file does not exist or is not a regular file,
-when it has no line or more than one line with the marker, when the text contains the marker
-itself, or when the file already has the text as whole lines. The last one makes a repeated run
-safe: it does not insert the same line twice.
-
-### After the files: NEXT.md.tmpl
-
-`<templates>/<kind>/NEXT.md.tmpl` is not written to disk: after the files are written it is
-executed with the same values and printed to stdout. Use it to list what has to be done by hand.
+The run is refused when the file does not exist and is not created before, is not a regular file,
+has no line or more than one line with the marker, when the text contains the marker itself, or
+when the file already has the text as whole lines — so a repeated run does not insert twice.
 
 ### Template functions
 
@@ -132,6 +215,7 @@ executed with the same values and printed to stdout. Use it to list what has to 
 | `Camel` | the words capitalized, common Go initialisms in upper case | `action_call_id` → `ActionCallID` |
 | `camel` | as `Camel`, but the first word in lower case | `action_call_id` → `actionCallID` |
 | `base` | the last element of a `/` path | `domain/journal` → `journal` |
+| `join` | the items of a list joined by a separator | `{{join .domains ","}}` → `invoice,payment` |
 
 `words`, `snake`, `Camel` and `camel` split a value on `_`, `-` and at a lower case letter or digit
 followed by an upper case one; a run of capitals before a capital with a lower case letter is a
@@ -140,16 +224,17 @@ the first word starts with a letter; any other value is a refusal.
 
 ## Output and exit codes
 
-- `0`, success: a `created <path>` or `updated <path>` line per file in path order, then an empty
-  line and the executed `NEXT.md.tmpl`, if the kind has one.
-- `1`, refusal: nothing on disk has changed. stderr has a line per reason. Checks go in stages
-  (flags and values, then the kind, then the templates); all refusals of one stage are printed at
-  once, and a refused stage stops the run.
+- `0`, success: a `created <path>` or `updated <path>` line per file in path order, then each
+  `next` text under the place of its kind in the tree (`module > domain (1 of 2):`).
+- `1`, refusal: nothing on disk has changed. stderr has a line per reason, naming the place in the
+  tree it happened. Checks go in stages — the command line, the kind, the parameters and includes
+  of the whole tree, then the templates — and all refusals of one stage are printed at once; a
+  refused stage stops the run.
 - `2`, failed write: the files and directories created by this run are removed and the files it
   updated are restored. If some cannot be, stderr lists them. A file changed by someone else while
   stc runs is not overwritten: that is a failed write too.
 
-Values are never printed in error lines.
+Values given to a kind are not printed in refusals, apart from an output path they give.
 
 ## Name
 

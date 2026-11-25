@@ -1,8 +1,7 @@
 # stc design: recipes
 
-Status: **proposal**, for review before implementation. README.md describes what stc does today;
-this document describes what it is to become. Phase 1 is specified in full; later phases only far
-enough to show that phase 1 does not block them.
+Status: **phase 1 implemented**; README.md is its reference. This document keeps the reasoning
+and the later phases, specified only far enough to show that phase 1 does not block them.
 
 ## Goal
 
@@ -59,7 +58,7 @@ stc new <kind> [-at <dir>] [-dry-run] [key=value ...]
 stc list [-json]              kinds with their descriptions
 stc show <kind> [-json]       parameters, defaults, choices, includes, examples of a kind
 stc check                     validate every kind and dry-run its examples; exit 1 on a problem
-stc schema                    JSON Schema of kind.yaml and config.yaml
+stc schema [kind|config]      JSON Schema of kind.yaml or config.yaml
 stc help | stc version
 ```
 
@@ -154,13 +153,16 @@ defaults, exactly as on the command line: a kind's parameters are its contract, 
 A kind that includes itself, directly or through others, is a refusal naming the chain
 (`module > domain > module`).
 
-`next` is a template too: printed after a successful run, under the name of its kind.
+`next` is a template too: printed after a successful run, under the place of its kind in the tree
+(`module > domain (1 of 2):`).
 
 ### examples
 
-Parameter sets that `stc check` runs as dry runs against a scratch copy of the project. They are
-the recipe's tests and its documentation: `stc show` prints them as ready commands. A kind
-without examples is a warning of `stc check`, the only warning stc has.
+Parameter sets that `stc check` plans against the project as it is, writing nothing. They are the
+recipe's tests and its documentation: `stc show` prints them as ready commands. `at:` in an example
+says where it is applied, as `-at` does, so no parameter is named `at`; a kind that only works
+inside another, inserting into a file its parent creates, is checked through the parent's
+examples. A kind without examples is a warning of `stc check`, the only warning stc has.
 
 ## One plan for the whole tree
 
@@ -224,12 +226,14 @@ Exit codes stay: 0 success, 1 refusal, 2 failed write. 3 is reserved for phase 3
 - **Phase 4, shared kinds.** `kind: github.com/acme/stc-kinds//domain@v1.2`, pinned in a lock
   file, so one standard serves many projects.
 
+## Decisions of phase 1
+
+1. `-at` is resolved from the current directory, for shell completion, and must be inside the
+   project.
+2. `stc new` does not ask for missing parameters; refusals list them, which also works in scripts.
+3. stc has one dependency, the YAML parser `go.yaml.in/yaml/v3`.
+
 ## Open questions
 
-1. `-at` resolved from the current directory (shell completion) or from the project root (same
-   command, same result anywhere)? Proposed: the current directory.
-2. Should `stc new` without required parameters ask for them on a terminal? Proposed: not in phase
-   1; refusals list what is missing, which also works in scripts.
-3. `stc` keeps zero dependencies apart from the YAML parser `go.yaml.in/yaml/v3`.
-4. Should `stc check` also run examples for real into the scratch copy and build it (`go build`,
+1. Should `stc check` also apply examples for real into a scratch copy and build it (`go build`,
    `tsc`)? That needs phase 3's commands; proposed: `check:` commands in phase 3.

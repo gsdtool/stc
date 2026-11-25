@@ -4,12 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What stc is
 
-A scaffolding CLI (Go, standard library only, single `main` package): from `<templates>/<kind>/*.tmpl`
-and `KEY=VALUE` arguments it creates new files (`<path>.tmpl`), inserts text into existing files above
-a `stc:<anchor>` marker line (`<path>@<anchor>.tmpl`), then prints the executed `NEXT.md.tmpl`. It must
-stay project-agnostic: no paths, names or kinds hard-coded. README.md is the spec of user-facing
-behavior (flags, template naming, functions, output lines, exit codes) — keep it in sync with any
-behavior change. No CHANGELOG or CONTRIBUTING files: the user removed them.
+A scaffolding CLI in Go (one `main` package; one dependency, `go.yaml.in/yaml/v3`). A project keeps
+kinds in `.stc/kinds/<kind>/` — a `kind.yaml` recipe (typed params, `include` of other kinds with
+`at`/`each`/`with`/`if`, `next`, `examples`) plus `*.tmpl` templates that create files (`<path>.tmpl`)
+or insert above a `stc:<anchor>` marker (`<path>@<anchor>.tmpl`). `stc new <kind> key=value` applies a
+kind and its includes as one atomic plan. It must stay project-agnostic: no paths, names or kinds
+hard-coded. README.md is the spec of user-facing behavior — keep it in sync with any behavior change;
+docs/design.md keeps the reasoning and later phases. No CHANGELOG or CONTRIBUTING files: the user
+removed them.
 
 GitHub is only a code host: do not add CI workflows or release automation.
 
@@ -19,35 +21,41 @@ GitHub is only a code host: do not add CI workflows or release automation.
 make check    # go vet, gofmt check, go test -race -count=1 -shuffle=on, go mod tidy -diff
 make test     # go test -short: skips the example test, which builds and runs examples/project
 make build    # bin/stc
-go test -run TestStc_Run_Insert_InsertsAboveMarker .   # one test
+go test -run TestStc_Insert_InsertsAboveMarker .   # one test
 ```
 
 ## Architecture
 
-`run` in `main.go` is a pipeline of stages, each returning refusal lines; a stage with refusals prints
-**all** of its lines and stops the run before the next stage:
+`run` in `main.go` dispatches subcommands (`new`, `list`, `show`, `check`, `schema`). `new` is a
+pipeline of stages, each returning refusal lines; a stage with refusals prints **all** of its lines and
+stops the run before the next:
 
-1. `readCommandLine` (main.go) — flags, `KEY=VALUE` syntax, duplicate keys, control chars, `-out` exists.
-2. `checkKind` (main.go) — the kind directory exists.
-3. `buildPlan` (plan.go) — executes every template **and its path** (`text/template`, `missingkey=error`,
-   values under lower-case keys). Create templates go through `planFile` (existing-file and collision
-   checks, `.go` parsed and `go/format`ted); insert templates through `planInsert` in insert.go (target
-   must exist, exactly one marker, text not already present, `.go` result must parse). Produces a complete
-   `writePlan` (`files` + `updates` holding original and new content) before anything touches disk.
-4. `writeFiles` (write.go) — creates directories and files (`O_EXCL`), then replaces updated files via
-   temp file + rename after checking they still hold the planned original. On failure restores updates
-   and removes created paths, newest first.
+1. `openProject` (project.go) — finds `.stc/` walking up from the working directory, reads `config.yaml`.
+2. `readNewCommand` (main.go) — kind argument, `key=value` syntax, `-at` inside the project.
+3. `loadKind` (project.go) — strict YAML decode (unknown fields refused, decoder errors reworded with
+   line numbers), then `validate` of params and includes.
+4. `resolve` (resolve.go) — builds the `node` tree depth-first: params checked against each kind's
+   manifest, `if`/`at`/`each`/`with` executed, cycles refused. Each node has its `chain`
+   (`module > domain (1 of 2)`) that prefixes its refusals.
+5. `buildPlan` (plan.go) — `planner` walks the tree: a node's templates in path order, then its children.
+   Each template sees what was planned before it (`planner.files`/`updates`), so an insert (insert.go)
+   can target a file created earlier in the same run. Nothing touches disk.
+6. `writeFiles` (write.go) — creates directories and files (`O_EXCL`), then replaces updated files via
+   temp file + rename after checking they still hold the planned original; undoes all on failure.
 
-Exit codes: `0` success, `1` refusal (disk unchanged — this invariant is why every check lives in the
-plan stage), `2` failed write (undone). `names.go` implements the template functions on `splitWords`.
+Exit codes: `0` success, `1` refusal (disk unchanged — this invariant is why every check lives before
+the write), `2` failed write (undone). check.go runs static checks plus each kind's examples through
+resolve and plan; output.go prints text and `-json`; schema.go holds the JSON Schemas; names.go the
+template functions.
 
 ## Conventions
 
 - Every line stc prints is a `msg*` constant in `main.go`. Human-typed input (args, keys, kinds, paths)
   is formatted with `%q`; **values are never printed** in error lines.
-- Tests are black-box (`package main_test`): `newFixture` in `stc_test.go` builds the binary, copies a
-  templates `fs.FS` into `t/`, and runs stc with `o/` as output. Assert on stdout/stderr/exit code and
-  disk state. Test names follow `TestStc_Run_<Situation>_<Outcome>`; refusal lines are asserted literally.
+- Tests are black-box (`package main_test`): `TestMain` in `stc_test.go` builds the binary once;
+  `newFixture` copies an `fs.FS` (with `.stc/…`, see `kindK`/`withKind`) into a project directory and
+  runs stc there. Assert on stdout/stderr/exit code and `snapshot`/`assertUnchanged` for refusals. Test
+  names follow `TestStc_<Command>_<Situation>_<Outcome>`; refusal lines are asserted literally.
 - `examples/project` is a separate Go module (own `go.mod`), so `./...` excludes it; `example_test.go`
-  runs the example kind on a copy and `go run`s the result.
+  runs `stc check` and its kinds on a copy and `go run`s the result.
 - `.gitattributes` forces LF: tests compare bytes.
