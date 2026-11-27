@@ -1,6 +1,7 @@
 package app
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -16,8 +17,14 @@ import (
 // each kind against the project as it is, without writing. A kind without examples is the one
 // warning stc has.
 func runCheck(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		return refuse(stderr, []string{fmt.Sprintf(msgExtraArgument, "check", args[0])})
+	flags := flag.NewFlagSet("check", flag.ContinueOnError)
+	update := flags.Bool("update", false, "write the expected output of every example")
+	positional, err := parseFlags(flags, args, stdout, stderr)
+	if err != nil {
+		return exitOfFlags(err)
+	}
+	if len(positional) > 0 {
+		return refuse(stderr, []string{fmt.Sprintf(msgExtraArgument, "check", positional[0])})
 	}
 	current, refusals := openProject()
 	if len(refusals) > 0 {
@@ -55,23 +62,60 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 
 	var warnings []string
-	examples := 0
+	examples, compared := 0, 0
+	outputs := map[string][]map[string][]byte{}
+	counts := map[string]int{}
 	for _, checked := range kinds {
+		counts[checked.name] = len(checked.manifest.Examples)
 		if len(checked.manifest.Examples) == 0 {
 			warnings = append(warnings, fmt.Sprintf(msgNoExamples, checked.name, checked.displayPath))
 		}
 		for index, example := range checked.manifest.Examples {
 			examples++
-			for _, line := range current.planExample(checked, example) {
-				refusals = append(refusals, fmt.Sprintf(msgExampleRefusal, checked.name, index+1, strings.TrimPrefix(line, "stc: ")))
+			prefix := fmt.Sprintf(msgExampleRefusal, checked.name, index+1, "")
+			plan, exampleRefusals := current.planExample(checked, example)
+			for _, line := range exampleRefusals {
+				refusals = append(refusals, prefix+strings.TrimPrefix(line, "stc: "))
+			}
+			if len(exampleRefusals) > 0 {
+				continue
+			}
+			output := expectedOutput(plan)
+			if *update {
+				outputs[checked.name] = append(outputs[checked.name], output)
+				continue
+			}
+			display := expectedDisplay(checked.name, index+1)
+			want, found, err := readExpected(filepath.Join(current.root, filepath.FromSlash(display)))
+			switch {
+			case err != nil:
+				refusals = append(refusals, fmt.Sprintf(msgFileUnreadable, display, err.Error()))
+			case found:
+				compared++
+				refusals = append(refusals, compareExpected(prefix, display, output, want)...)
 			}
 		}
+	}
+	if !*update {
+		refusals = append(refusals, staleExpected(current.root, counts)...)
 	}
 	printLines(stderr, warnings)
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
-	printLines(stdout, []string{fmt.Sprintf(msgChecked, len(kinds), examples)})
+	if *update {
+		if err := writeExpected(current.root, outputs); err != nil {
+			printLines(stderr, []string{fmt.Sprintf(msgExpectedFailed, err.Error())})
+			return exitWriteFailure
+		}
+		printLines(stdout, []string{fmt.Sprintf(msgChecked, len(kinds), examples), fmt.Sprintf(msgWroteExpected, examples)})
+		return exitSuccess
+	}
+	if compared > 0 {
+		printLines(stdout, []string{fmt.Sprintf(msgCheckedExpected, len(kinds), examples, compared)})
+	} else {
+		printLines(stdout, []string{fmt.Sprintf(msgChecked, len(kinds), examples)})
+	}
 	return exitSuccess
 }
 
@@ -140,7 +184,7 @@ const exampleAtKey = "at"
 
 // planExample resolves and plans one example of a kind where it says, the project root by default,
 // and gives its refusals.
-func (current *project) planExample(checked *kind, example map[string]string) []string {
+func (current *project) planExample(checked *kind, example map[string]string) (writePlan, []string) {
 	given := maps.Clone(example)
 	at, hasAt := given[exampleAtKey]
 	delete(given, exampleAtKey)
@@ -157,12 +201,11 @@ func (current *project) planExample(checked *kind, example map[string]string) []
 		}
 	}
 	if len(refusals) > 0 {
-		return refusals
+		return writePlan{}, refusals
 	}
 	tree, refusals := current.resolve(checked, given, path.Clean(at), checked.name, "", "", []string{checked.name})
 	if len(refusals) > 0 {
-		return refusals
+		return writePlan{}, refusals
 	}
-	_, refusals = buildPlan(current, tree)
-	return refusals
+	return buildPlan(current, tree)
 }

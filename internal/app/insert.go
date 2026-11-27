@@ -93,6 +93,7 @@ func (current *planner) planInsert(planned *node, templatePath, target, anchor s
 		created.content = inserted
 	} else {
 		update.content = inserted
+		current.inserts[filePath+anchorSeparator+anchor] += textBlock(text, "", "\n")
 	}
 	if !slices.Contains(planned.updates, filePath) {
 		planned.updates = append(planned.updates, filePath)

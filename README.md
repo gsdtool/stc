@@ -80,7 +80,7 @@ data from schema files, partials and after commands.
 stc new <kind> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
 stc list [-json]
 stc show <kind> [-json]
-stc check
+stc check [-update]
 stc fetch [-update]
 stc schema [kind|config]
 stc version | stc help
@@ -102,7 +102,8 @@ stc version | stc help
 - `list` lists the kinds; `show` prints a kind's parameters, includes, the commands it runs and its
   examples.
 - `check` checks every kind — `kind.yaml`, templates that parse, includes of kinds that exist, no
-  cycles — and plans each example against the project as it is, writing nothing.
+  cycles — and plans each example against the project as it is, writing nothing. An example with
+  expected output is compared with it; see [Expected output](#expected-output).
 - `fetch` fetches the sources of `config.yaml` and pins them in `.stc/sources.lock`; see
   [Sources](#sources).
 - `schema` prints the JSON Schema of `kind.yaml` or `config.yaml`, for editors and validators.
@@ -230,6 +231,28 @@ command fails, the files stay, the commands after it do not run, and stc exits 3
 `next` is a template printed after a successful run, under the place of its kind in the tree.
 `examples` are parameter sets that `stc check` plans and `stc show` prints as commands; `at:` in an
 example says where it is applied.
+
+### Expected output
+
+`stc check -update` writes what each example gives to `.stc/expected/<kind>/<n>/`, `n` counting
+the examples from 1: each file it creates, at its path from the project root, and for each
+existing file it inserts into, `<path>@<anchor>` with the text inserted there. Commit the
+directory; from then on `stc check` compares every example with it, so a change to a template
+shows as a diff before anyone applies the kind:
+
+```text
+stc: http example 1: gives "internal/billing/http.go" other than .stc/expected/http/1/internal/billing/http.go: if the change is meant, run stc check -update
+  --- .stc/expected/http/1/internal/billing/http.go
+  +++ internal/billing/http.go
+  @@ -4,7 +4,7 @@
+  -// Mount registers the routes of the billing module.
+  +// Mount adds the routes of the billing module.
+```
+
+An insert keeps only its text, so the expected output stays the same as the file it goes into
+grows. A file the example no longer gives, a new one, and a directory of `.stc/expected/` that is
+no example are refusals too. `-update` replaces the whole of `.stc/expected/`, and writes nothing
+when an example is refused. Examples without a directory are only planned.
 
 ## Templates
 

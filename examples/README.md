@@ -50,6 +50,7 @@ What each part shows:
 | partials and project values | `{{template "go/copyright" .}}` with `{{.project.owner}}` |
 | `after` commands | `module` runs `go vet ./...` once the files are written |
 | `examples`, `at` in an example | every kind; `stc check` plans them all |
+| expected output | `.stc/expected/`: `stc check` compares every example with it |
 
 Try it:
 

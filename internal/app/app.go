@@ -44,7 +44,8 @@ commands:
   list [-json]      list the kinds
   show <kind> [-json]
                     show the parameters, includes, commands and examples of a kind
-  check             check every kind and plan its examples
+  check [-update]   check every kind and plan its examples, comparing each with
+                    its expected output in .stc/expected; -update writes it
   fetch [-update]   fetch the sources of config.yaml and write sources.lock
   schema [kind|config]
                     print the JSON Schema of kind.yaml or config.yaml
@@ -181,6 +182,13 @@ commands:
 	msgExampleAtInvalid = "stc: at %q is outside the project: a path must be relative, without .. and empty parts"
 	msgNoExamples       = "stc: kind %q has no examples: add examples to %s so that stc check plans it"
 	msgChecked          = "checked %d kinds and %d examples"
+	msgCheckedExpected  = "checked %d kinds and %d examples, %d of them against .stc/expected"
+	msgWroteExpected    = "wrote the expected output of %d examples to .stc/expected"
+	msgExpectedExtra    = "gives %q, which %s does not have: if the change is meant, run stc check -update"
+	msgExpectedMissing  = "does not give %q, which %s has: if the change is meant, run stc check -update"
+	msgExpectedDiffers  = "gives %q other than %s: if the change is meant, run stc check -update"
+	msgExpectedStale    = "stc: %s is the expected output of no example: run stc check -update"
+	msgExpectedFailed   = "stc: writing .stc/expected failed: %s"
 )
 
 // Exit codes: a refusal leaves the disk as it was, a failed write may not.

@@ -82,4 +82,5 @@ partials (`kind.partials`) through `parseTemplate`/`execute`. schema.go holds th
   `TestMain` (`helperBinary`), so data and after tests need no shell; source tests need git.
 - `examples/greeter` and `examples/shop` are separate Go modules (own `go.mod`), so `./...` excludes
   them. A change to kind behavior should keep both working; their tests assert the exact output.
+  After changing their kinds, run `stc check -update` in the example to refresh `.stc/expected/`.
 - `.gitattributes` forces LF: tests compare bytes.

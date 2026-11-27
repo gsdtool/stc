@@ -45,10 +45,11 @@ type plannedUpdate struct {
 
 // writePlan is everything a run writes and prints, built before the first write to disk.
 type writePlan struct {
-	files    []plannedFile    // in path order
-	updates  []plannedUpdate  // in path order, each with a changed content
-	commands []plannedCommand // after commands in plan order, each once
-	top      *node            // the tree, with what each node creates and updates and its next
+	files    []plannedFile     // in path order
+	updates  []plannedUpdate   // in path order, each with a changed content
+	commands []plannedCommand  // after commands in plan order, each once
+	top      *node             // the tree, with what each node creates and updates and its next
+	inserts  map[string]string // text inserted into files that exist, by <path>@<anchor>
 }
 
 // planner builds the plan of a node tree. Each template sees what the templates before it planned:
@@ -57,13 +58,14 @@ type planner struct {
 	root     string // project root on disk
 	files    map[string]*plannedFile
 	updates  map[string]*plannedUpdate
+	inserts  map[string]string
 	refusals []string
 }
 
 // buildPlan plans the tree under top against the project at root. With any refusal nothing is to
 // be written.
 func buildPlan(current *project, top *node) (writePlan, []string) {
-	planning := &planner{root: current.root, files: map[string]*plannedFile{}, updates: map[string]*plannedUpdate{}}
+	planning := &planner{root: current.root, files: map[string]*plannedFile{}, updates: map[string]*plannedUpdate{}, inserts: map[string]string{}}
 	return planning.plan(top)
 }
 
@@ -71,7 +73,7 @@ func buildPlan(current *project, top *node) (writePlan, []string) {
 func (current *planner) plan(top *node) (writePlan, []string) {
 	current.planNode(top)
 
-	plan := writePlan{top: top}
+	plan := writePlan{top: top, inserts: current.inserts}
 	for _, filePath := range slices.Sorted(maps.Keys(current.files)) {
 		plan.files = append(plan.files, *current.files[filePath])
 	}
