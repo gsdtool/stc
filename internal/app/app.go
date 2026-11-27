@@ -42,7 +42,7 @@ commands:
                     -no-run skips the after commands of the kinds
   list [-json]      list the kinds
   show <kind> [-json]
-                    show the parameters, includes and examples of a kind
+                    show the parameters, includes, commands and examples of a kind
   check             check every kind and plan its examples
   fetch [-update]   fetch the sources of config.yaml and write sources.lock
   schema [kind|config]
@@ -84,6 +84,8 @@ commands:
 	msgLockCommitInvalid   = "stc: %s: source %q has a commit that is not a full commit hash: run stc fetch -update"
 	msgSourceNotFetched    = "stc: source %q is not fetched: run stc fetch"
 	msgSourceChanged       = "stc: source %q changed in config.yaml since stc fetch: run stc fetch"
+	msgUntrustedData       = "stc: %s: data %q runs a command, and the source %q is not trusted: read the kind with stc show, then add trust: true to the source %q in .stc/config.yaml"
+	msgUntrustedAfter      = "stc: %s: after %d runs a command, and the source %q is not trusted: read the kind with stc show, then add trust: true to the source %q in .stc/config.yaml"
 	msgParamNameInvalid    = "stc: %s: parameter %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
 	msgParamNameReserved   = "stc: %s: parameter %q is reserved: templates already have %s"
 	msgParamNameAt         = "stc: %s: parameter \"at\" is reserved: examples give where they are applied with it"

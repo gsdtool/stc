@@ -41,6 +41,9 @@ func (current *project) resolve(k *kind, given map[string]string, base, label, p
 		chain = parentChain + " > " + label
 	}
 	resolved := &node{kind: k, label: label, chain: chain, base: base}
+	if refusals := current.untrustedCommands(k); len(refusals) > 0 {
+		return resolved, refusals
+	}
 	values, refusals := resolved.resolveParams(given, parent)
 	if len(refusals) > 0 {
 		return resolved, refusals

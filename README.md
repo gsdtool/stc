@@ -96,7 +96,8 @@ stc version | stc help
   and updates and the commands it runs after; nothing is written.
 - `-no-run` writes the files and skips the `after` commands, listing them.
 - `-json` prints the result, the plan or the refusals as one JSON document on stdout.
-- `list` lists the kinds; `show` prints a kind's parameters, includes and examples.
+- `list` lists the kinds; `show` prints a kind's parameters, includes, the commands it runs and its
+  examples.
 - `check` checks every kind — `kind.yaml`, templates that parse, includes of kinds that exist, no
   cycles — and plans each example against the project as it is, writing nothing.
 - `fetch` fetches the sources of `config.yaml` and pins them in `.stc/sources.lock`; see
@@ -322,8 +323,19 @@ stc new acme/module name=billing
 - Inside a source, an include of a kind without `/` is a kind of the same source. The kinds of a
   source have the partials of the source, and `{{.project.<key>}}` the values of the project that
   uses them.
-- A source's kinds run their `data` and `after` commands as the project's own do: use sources you
-  trust, pinned by the lock.
+- A source is not trusted by default: its kinds may create files and insert text, but a kind of it
+  with a `data` command (`run`) or an `after` command is refused, naming each command, before
+  anything runs. `stc show <source>/<kind>` lists the commands under `commands:`; once you have read
+  them, add `trust: true` to the source, and its kinds run their commands as the project's own do.
+  Trust goes with the lock: after `stc fetch -update`, read what changed.
+
+  ```yaml
+  sources:
+    acme:
+      git: https://github.com/acme/stc-kinds
+      ref: v1.2.0
+      trust: true
+  ```
 
 ## Output and exit codes
 

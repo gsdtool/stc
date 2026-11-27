@@ -43,8 +43,9 @@ const gitProtocols = "https:ssh:git:file"
 
 // sourceSpec is one source of config.yaml.
 type sourceSpec struct {
-	Git string `yaml:"git"`
-	Ref string `yaml:"ref"`
+	Git   string `yaml:"git"`
+	Ref   string `yaml:"ref"`
+	Trust bool   `yaml:"trust"` // its kinds may run data and after commands
 }
 
 // lockedSource is one source of sources.lock.
@@ -214,6 +215,25 @@ func kindsIn(kindsDir string) []string {
 		}
 	}
 	return names
+}
+
+// untrustedCommands gives a refusal per command a kind of a source runs, data run or after, when
+// config.yaml does not trust the source: a source that is not trusted only creates and inserts.
+func (current *project) untrustedCommands(loaded *kind) []string {
+	usable, known := current.sources[loaded.source]
+	if loaded.source == "" || !known || usable.spec.Trust {
+		return nil
+	}
+	var refusals []string
+	for _, name := range loaded.dataOrder {
+		if len(loaded.manifest.Data[name].Run) > 0 {
+			refusals = append(refusals, fmt.Sprintf(msgUntrustedData, loaded.at("data", name), name, loaded.source, loaded.source))
+		}
+	}
+	for index := range loaded.manifest.After {
+		refusals = append(refusals, fmt.Sprintf(msgUntrustedAfter, loaded.at("after", index), index+1, loaded.source, loaded.source))
+	}
+	return refusals
 }
 
 // sourceKindPlace gives where the kind kindName of a source is, or the refusal of a source the run

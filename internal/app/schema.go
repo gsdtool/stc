@@ -137,7 +137,8 @@ const configSchema = `{
         "required": ["git", "ref"],
         "properties": {
           "git": { "type": "string", "description": "The URL git fetches the repository from." },
-          "ref": { "type": "string", "description": "A tag, a branch or a commit." }
+          "ref": { "type": "string", "description": "A tag, a branch or a commit." },
+          "trust": { "type": "boolean", "description": "Its kinds may run data and after commands; without it they only create and insert." }
         }
       }
     }

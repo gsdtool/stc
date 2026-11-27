@@ -261,6 +261,7 @@ func printKind(stdout io.Writer, shown *kind, asJSON bool) {
 			Default: spec.Default, Required: spec.Default == nil,
 		})
 	}
+	commands := kindCommands(shown)
 	examples := make([]string, 0, len(shown.manifest.Examples))
 	for _, example := range shown.manifest.Examples {
 		examples = append(examples, exampleCommand(shown, example))
@@ -269,6 +270,7 @@ func printKind(stdout io.Writer, shown *kind, asJSON bool) {
 		writeJSON(stdout, map[string]any{
 			"name": shown.name, "description": shown.manifest.Description, "params": params,
 			"include": orEmpty(shown.manifest.Include), "next": shown.manifest.Next, "examples": examples,
+			"commands": commands,
 		})
 		return
 	}
@@ -304,6 +306,12 @@ func printKind(stdout io.Writer, shown *kind, asJSON bool) {
 			lines = append(lines, line)
 		}
 	}
+	if len(commands) > 0 {
+		lines = append(lines, "", "commands:")
+		for _, command := range commands {
+			lines = append(lines, "  "+command)
+		}
+	}
 	if len(examples) > 0 {
 		lines = append(lines, "", "examples:")
 		for _, example := range examples {
@@ -311,6 +319,32 @@ func printKind(stdout io.Writer, shown *kind, asJSON bool) {
 		}
 	}
 	printLines(stdout, lines)
+}
+
+// kindCommands gives the commands a kind runs, as kind.yaml writes them: each data run, then
+// each after, so a kind can be read before it is trusted.
+func kindCommands(shown *kind) []string {
+	commands := []string{}
+	words := func(args []string) string {
+		quoted := make([]string, 0, len(args))
+		for _, arg := range args {
+			quoted = append(quoted, shellWord(arg))
+		}
+		return strings.Join(quoted, " ")
+	}
+	for _, name := range shown.dataOrder {
+		if run := shown.manifest.Data[name].Run; len(run) > 0 {
+			commands = append(commands, "data "+name+": "+words(run))
+		}
+	}
+	for _, spec := range shown.manifest.After {
+		line := "after: " + words(spec.Run)
+		if spec.Dir != "" {
+			line += " in " + spec.Dir
+		}
+		commands = append(commands, line)
+	}
+	return commands
 }
 
 // paramSummary gives the type, choices and default of a parameter in a few words.

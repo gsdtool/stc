@@ -240,3 +240,53 @@ func TestStc_Sources_RefuseOptionsAndCommands(test *testing.T) {
 		test.Errorf("fetch of ext:: = %+v, marker exists: %v; want a refusal and no command run", result, err == nil)
 	}
 }
+
+// A kind of a source that runs commands, data run or after, is refused until config.yaml trusts the
+// source, with nothing written; stc show lists the commands to read first. A kind without commands
+// needs no trust. A trusted source runs them.
+func TestStc_Sources_UntrustedRefusesCommands(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	manifest := "data:\n  info:\n    run: " + helperRun("print", `{"v": 1}`) + "\nafter:\n  - run: " + helperRun("print", "done") + "\n"
+	files := withKind(fstest.MapFS{}, "tool", manifest, map[string]string{"tool.txt.tmpl": "v{{.info.v}}\n"})
+	if err := os.CopyFS(repository.dir, files); err != nil {
+		test.Fatal(err)
+	}
+	repository.commit("v1")
+	fixture := sourceFixture(test, repository, "v1")
+	fixture.run("fetch")
+	before := fixture.snapshot()
+
+	// Act
+	untrusted := fixture.run("new", "acme/tool")
+	fixture.assertUnchanged(before)
+	shown := fixture.run("show", "acme/tool")
+	plain := fixture.run("new", "acme/module", "name=billing")
+	fixture.write(".stc/config.yaml", "values:\n  org: shop\nsources:\n  acme:\n    git: "+repository.url()+"\n    ref: v1\n    trust: true\n")
+	trusted := fixture.run("new", "acme/tool", "-no-run")
+
+	// Assert
+	position := "acme/.stc/kinds/tool/kind.yaml"
+	advice := "and the source \"acme\" is not trusted: read the kind with stc show, then add trust: true to the source \"acme\" in .stc/config.yaml\n"
+	wantUntrusted := outcome{
+		stderr: "stc: " + position + ":2: data \"info\" runs a command, " + advice +
+			"stc: " + position + ":5: after 1 runs a command, " + advice,
+		code: 1,
+	}
+	if untrusted != wantUntrusted {
+		test.Errorf("new of an untrusted source = %+v, want %+v", untrusted, wantUntrusted)
+	}
+	wantCommands := "commands:\n  data info: " + helperBinary + " print '{\"v\": 1}'\n  after: " + helperBinary + " print done\n"
+	if !strings.Contains(shown.stdout, wantCommands) || shown.code != 0 {
+		test.Errorf("show = %+v, want %q in stdout", shown, wantCommands)
+	}
+	if want := (outcome{stdout: "created tool.txt\n\nskip " + helperBinary + " print done\n"}); trusted != want {
+		test.Errorf("new of a trusted source = %+v, want %+v", trusted, want)
+	}
+	if fixture.read("tool.txt") != "v1\n" {
+		test.Errorf("tool.txt = %q, want the data of the command", fixture.read("tool.txt"))
+	}
+	if plain.code != 0 {
+		test.Errorf("new of an untrusted kind without commands = %+v, want success", plain)
+	}
+}

@@ -232,6 +232,9 @@ Exit codes stay: 0 success, 1 refusal, 2 failed write. 3 is reserved for phase 3
   `.stc/sources.lock`; every other command reads the lock and the cache, so `new` is the same
   offline and everywhere. A source is itself a project; inside it a bare kind name is a kind of the
   source, its partials are its own, and `.project` is the values of the project that uses it.
+  Templates of a source only create and insert, which stc checks; commands run code stc cannot
+  check, so a kind of a source with a `data` run or an `after` is refused until the source has
+  `trust: true` (as Copier asks for `--trust`), and `stc show` lists its commands to read first.
 
 ## Decisions of phase 1
 
