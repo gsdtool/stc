@@ -25,6 +25,7 @@ tests/             end-to-end tests that build and run the binary; tests/testdat
 examples/          greeter (basics) and shop (every feature): separate Go modules with .stc/ kinds,
                    exercised by tests/example_test.go
 docs/design.md     design reasoning and phases
+researches/        research notes (comparisons with other tools); new research goes here
 ```
 
 ## Commands
