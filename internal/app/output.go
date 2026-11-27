@@ -168,12 +168,30 @@ type planJSON struct {
 	Include []planJSON `json:"include"`
 }
 
-// printPlan prints the tree of the plan: each node, what it creates and updates, its includes.
-func (report reporter) printPlan(plan writePlan) {
+// printPlan prints the tree of the plan: each node, what it creates and updates, its includes;
+// with withDiff, then the diff of every file in path order.
+func (report reporter) printPlan(plan writePlan, withDiff bool) {
+	diffs := planDiffs(plan)
 	if report.json {
-		writeJSON(report.stdout, map[string]any{"plan": nodeJSON(plan.top)})
+		result := map[string]any{"plan": nodeJSON(plan.top)}
+		if withDiff {
+			byPath := map[string]string{}
+			for _, fileDiff := range diffs {
+				byPath[fileDiff.path] = fileDiff.text
+			}
+			result["diff"] = byPath
+		}
+		writeJSON(report.stdout, result)
 		return
 	}
+	defer func() {
+		if !withDiff {
+			return
+		}
+		for _, fileDiff := range diffs {
+			fmt.Fprint(report.stdout, "\n"+fileDiff.text)
+		}
+	}()
 	var lines []string
 	var walk func(*node, string)
 	walk = func(current *node, prefix string) {
@@ -193,6 +211,22 @@ func (report reporter) printPlan(plan writePlan) {
 	}
 	walk(plan.top, "")
 	printLines(report.stdout, lines)
+}
+
+// fileDiff is the unified diff of one file of a plan.
+type fileDiff struct{ path, text string }
+
+// planDiffs gives the diff of every file a plan creates or updates, in path order.
+func planDiffs(plan writePlan) []fileDiff {
+	diffs := make([]fileDiff, 0, len(plan.files)+len(plan.updates))
+	for _, file := range plan.files {
+		diffs = append(diffs, fileDiff{file.path, unifiedDiff("/dev/null", file.path, nil, file.content)})
+	}
+	for _, update := range plan.updates {
+		diffs = append(diffs, fileDiff{update.path, unifiedDiff(update.path, update.path, update.original, update.content)})
+	}
+	slices.SortFunc(diffs, func(first, second fileDiff) int { return strings.Compare(first.path, second.path) })
+	return diffs
 }
 
 // nodeJSON gives a node of the plan as JSON.

@@ -36,9 +36,10 @@ Applies the kinds of the project in .stc/kinds/: creates files and inserts text 
 files at stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
 
 commands:
-  new <kind> [-at <dir>] [-values <file>] [-dry-run] [-no-run] [-json] [key=value ...]
+  new <kind> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
                     apply a kind at the project root, or at <dir>; -values reads
                     parameters from a JSON or YAML file, or from stdin for -;
+                    -dry-run -diff prints the changes as a unified diff;
                     -no-run skips the after commands of the kinds
   list [-json]      list the kinds
   show <kind> [-json]
@@ -52,6 +53,7 @@ commands:
 
 	// The command line.
 	msgUnknownCommand     = "stc: unknown command %q: commands are new, list, show, check, fetch, schema, version and help"
+	msgDiffWithoutDryRun  = "stc: -diff goes with -dry-run: it prints the changes the plan would make"
 	msgExtraArgument      = "stc: %s takes no argument %q"
 	msgNoKindArgument     = "stc: no kind: write stc %s <kind>; kinds: %s"
 	msgNotKeyValue        = "stc: argument %q is not key=value: write, for example, name=open_appeal"
@@ -279,12 +281,16 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	valuesFile := flags.String("values", "", "JSON or YAML file of parameters, - for stdin")
 	dryRun := flags.Bool("dry-run", false, "plan and print the plan, write nothing")
 	noRun := flags.Bool("no-run", false, "skip the after commands")
+	showDiff := flags.Bool("diff", false, "with -dry-run, print the changes as a unified diff")
 	asJSON := flags.Bool("json", false, "print the result as JSON")
 	positional, err := parseFlags(flags, args, stdout, stderr)
 	if err != nil {
 		return exitOfFlags(err)
 	}
 	report := reporter{stdout: stdout, stderr: stderr, json: *asJSON}
+	if *showDiff && !*dryRun {
+		return report.refuse([]string{msgDiffWithoutDryRun})
+	}
 
 	current, refusals := openProject()
 	if len(refusals) > 0 {
@@ -310,7 +316,7 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if command.dryRun {
-		report.printPlan(plan)
+		report.printPlan(plan, *showDiff)
 		return exitSuccess
 	}
 	if failure := writeFiles(current.root, plan); failure != nil {

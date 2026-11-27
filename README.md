@@ -77,7 +77,7 @@ data from schema files, partials and after commands.
 ## Commands
 
 ```text
-stc new <kind> [-at <dir>] [-values <file>] [-dry-run] [-no-run] [-json] [key=value ...]
+stc new <kind> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
 stc list [-json]
 stc show <kind> [-json]
 stc check
@@ -93,7 +93,10 @@ stc version | stc help
   numbers and booleans as text, lists as lists. A key given both there and on the command line is
   a refusal.
 - `-dry-run` plans everything and prints the plan as a tree of kinds with the files each creates
-  and updates and the commands it runs after; nothing is written.
+  and updates and the commands it runs after; nothing is written. With `-diff` it then prints a
+  unified diff of every file in path order — a created file from `/dev/null`, an updated one with
+  three lines of context — so the exact text can be read before anything is written; with `-json`
+  the diffs are under `"diff"`, by path. `-diff` without `-dry-run` is a refusal.
 - `-no-run` writes the files and skips the `after` commands, listing them.
 - `-json` prints the result, the plan or the refusals as one JSON document on stdout.
 - `list` lists the kinds; `show` prints a kind's parameters, includes, the commands it runs and its
