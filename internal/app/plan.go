@@ -146,7 +146,7 @@ func (current *planner) readTemplate(planned *node, templatePath, pathTemplate s
 	if err != nil {
 		return "", "", false, fmt.Sprintf(msgTemplateUnreadable, templatePath, err.Error())
 	}
-	text, problem := execute(subject, templatePath, string(source), planned.data, planned.kind.partials)
+	text, problem := executeDelimited(subject, templatePath, string(source), planned.data, planned.kind.partials, planned.kind.manifest.Delims)
 	if problem != "" {
 		return "", "", false, problem
 	}
@@ -205,11 +205,26 @@ var templateFunctions = template.FuncMap{
 // parseTemplate parses text as a template with the functions of stc and the partials, which it
 // can execute by name. Its error is told without the "template: " text/template puts first.
 func parseTemplate(name, text string, partials map[string]string) (*template.Template, error) {
+	return parseDelimited(name, text, partials, nil)
+}
+
+// parseDelimited is parseTemplate with the delimiters of kind.yaml, nil for {{ and }}. Each partial
+// keeps {{ and }}: it is parsed on its own and added to the template as a parsed tree.
+func parseDelimited(name, text string, partials map[string]string, delims []string) (*template.Template, error) {
 	parsed := template.New(name).Option("missingkey=error").Funcs(templateFunctions)
 	for _, partial := range slices.Sorted(maps.Keys(partials)) {
-		if _, err := parsed.New(partial).Parse(partials[partial]); err != nil {
+		parsedPartial, err := template.New(partial).Funcs(templateFunctions).Parse(partials[partial])
+		if err != nil {
 			return nil, errors.New(strings.TrimPrefix(err.Error(), "template: "))
 		}
+		for _, defined := range parsedPartial.Templates() {
+			if _, err := parsed.AddParseTree(defined.Name(), defined.Tree); err != nil {
+				return nil, errors.New(strings.TrimPrefix(err.Error(), "template: "))
+			}
+		}
+	}
+	if len(delims) == 2 {
+		parsed.Delims(delims[0], delims[1])
 	}
 	if _, err := parsed.Parse(text); err != nil {
 		return nil, errors.New(strings.TrimPrefix(err.Error(), "template: "))
@@ -220,7 +235,12 @@ func parseTemplate(name, text string, partials map[string]string) (*template.Tem
 // execute gives text run as a template named name with data and the partials, or the problem of
 // its failure, told of subject.
 func execute(subject, name, text string, data map[string]any, partials map[string]string) (string, string) {
-	parsed, err := parseTemplate(name, text, partials)
+	return executeDelimited(subject, name, text, data, partials, nil)
+}
+
+// executeDelimited is execute with the delimiters of kind.yaml, nil for {{ and }}.
+func executeDelimited(subject, name, text string, data map[string]any, partials map[string]string, delims []string) (string, string) {
+	parsed, err := parseDelimited(name, text, partials, delims)
 	if err != nil {
 		return "", fmt.Sprintf(msgParse, subject, err.Error())
 	}

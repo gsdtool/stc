@@ -103,6 +103,7 @@ commands:
 	msgDataNameTaken       = "stc: %s: data %q has the name of a parameter or of %s"
 	msgDataSource          = "stc: %s: data %q needs either run or file"
 	msgDataTimeoutInvalid  = "stc: %s: data %q: timeout %q is not a positive duration such as 30s"
+	msgDelimsInvalid       = "stc: %s: delims must be two different delimiters without spaces, for example [\"[[\", \"]]\"]"
 	msgWithKeyInvalid      = "stc: %s: with key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
 
 	// What is wrong with a value, after "parameter %q: " or "default: ".

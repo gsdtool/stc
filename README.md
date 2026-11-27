@@ -243,6 +243,16 @@ Every template has the partials of `.stc/partials/` by name, their path without 
 `{{template "go/header" .}}` executes `.stc/partials/go/header.tmpl` with the values of the
 template that calls it. A partial that does not parse is a refusal of every run.
 
+For files that have `{{` of their own — GitHub Actions, Helm charts, Vue, Go templates — a kind
+can give other delimiters for the text of its templates:
+
+```yaml
+delims: ["[[", "]]"]
+```
+
+Then `[[.name]]` is a value and `${{ secrets.TOKEN }}` is text. Template paths, the fields of
+kind.yaml and the partials keep `{{` and `}}`; a partial is called as `[[template "go/header" .]]`.
+
 ### Creating files
 
 A template named `<path>.tmpl` creates the file `<path>`. A file that already exists is a refusal,

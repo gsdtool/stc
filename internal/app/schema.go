@@ -101,6 +101,13 @@ const kindSchema = `{
       }
     },
     "next": { "type": "string", "description": "Template: printed after a successful run." },
+    "delims": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "pattern": "^\\S+$" },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "The delimiters of the text of the templates instead of {{ and }}, such as [\"[[\", \"]]\"], for files that have {{ of their own. Paths, kind.yaml and partials keep {{ and }}."
+    },
     "examples": {
       "type": "array",
       "description": "Parameter sets stc check plans, and stc show prints as commands.",

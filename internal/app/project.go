@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -188,6 +189,7 @@ type manifest struct {
 	After       []afterSpec          `yaml:"after"`
 	Next        string               `yaml:"next"`
 	Examples    []map[string]string  `yaml:"examples"`
+	Delims      []string             `yaml:"delims"` // of the text of the templates, nil for {{ and }}
 }
 
 // paramSpec is one parameter of kind.yaml.
@@ -398,6 +400,12 @@ func (loaded *kind) validate() []string {
 	}
 	if _, err := parseTemplate("next", loaded.manifest.Next, nil); err != nil {
 		refusals = append(refusals, fmt.Sprintf(msgFieldParse, loaded.at("next"), "next", err.Error()))
+	}
+	if delims := loaded.manifest.Delims; delims != nil {
+		if len(delims) != 2 || delims[0] == "" || delims[1] == "" || delims[0] == delims[1] ||
+			strings.ContainsFunc(delims[0]+delims[1], unicode.IsSpace) {
+			refusals = append(refusals, fmt.Sprintf(msgDelimsInvalid, loaded.at("delims")))
+		}
 	}
 	return refusals
 }

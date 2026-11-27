@@ -89,11 +89,12 @@ func checkTemplates(checked *kind, partials map[string]string) []string {
 			refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgTemplateUnreadable, checked.name, templatePath, err.Error()))
 			continue
 		}
-		for _, text := range []string{string(source), strings.TrimSuffix(templatePath, templateSuffix)} {
-			if _, err := parseTemplate(templatePath, text, partials); err != nil {
-				refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgParse, checked.name, subject, err.Error()))
-				break
-			}
+		_, err = parseDelimited(templatePath, string(source), partials, checked.manifest.Delims)
+		if err == nil {
+			_, err = parseTemplate(templatePath, strings.TrimSuffix(templatePath, templateSuffix), partials)
+		}
+		if err != nil {
+			refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgParse, checked.name, subject, err.Error()))
 		}
 	}
 	return refusals
