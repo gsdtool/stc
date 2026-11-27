@@ -54,10 +54,11 @@ the command line.
 ## Command line
 
 ```text
-stc new <kind> [-at <dir>] [-dry-run] [key=value ...]
+stc new <kind> [-at <dir>] [-dry-run [-diff]] [key=value ...]
 stc list [-json]              kinds with their descriptions
 stc show <kind> [-json]       parameters, defaults, choices, includes, examples of a kind
-stc check                     validate every kind and dry-run its examples; exit 1 on a problem
+stc check [-update]           validate every kind, dry-run its examples and compare them with
+                              .stc/expected; -update writes it; exit 1 on a problem
 stc schema [kind|config]      JSON Schema of kind.yaml or config.yaml
 stc help | stc version
 ```
@@ -246,4 +247,6 @@ Exit codes stay: 0 success, 1 refusal, 2 failed write. 3 is reserved for phase 3
 ## Open questions
 
 1. Should `stc check` also apply examples for real into a scratch copy and build it (`go build`,
-   `tsc`)? That needs phase 3's commands; proposed: `check:` commands in phase 3.
+   `tsc`)? Expected output (`.stc/expected/`, as `dotnet new` and Scaffold test templates by
+   snapshot) now catches every change to what a kind gives; building it would also catch output
+   that is wrong from the start. Proposed: `check:` commands, run on the scratch copy.
