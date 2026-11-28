@@ -1,0 +1,170 @@
+package stc_test
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// builtinList is what stc list prints of the built-in kinds, after the kinds of the project.
+const builtinList = `stc/config    the config.yaml of the project, with places for stc/value and stc/source
+stc/insert    a new insert template of a kind, which adds text above a stc:<anchor> line
+stc/kind      a new kind: its kind.yaml and its first template
+stc/partial   a new partial, a template every kind of the project can use
+stc/source    a new source of config.yaml, a git repository of kinds to use as <source>/<kind>
+stc/template  a new template of a kind, which creates one more file
+stc/value     a new value of config.yaml, which every template sees as {{.project.<key>}}
+`
+
+// Without .stc/, the built-in kinds work in the current directory: stc/kind starts the project
+// with a kind that stc check plans and stc new applies once its template has text.
+func TestStc_Builtin_KindStartsProject(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, fstest.MapFS{})
+
+	// Act
+	listed := fixture.run("list")
+	created := fixture.run("new", "stc/kind", "name=Handler", "file=notes/{{snake .name}}.md")
+	checked := fixture.run("check")
+	fixture.write(".stc/kinds/handler/notes/{{snake .name}}.md.tmpl", "# {{Camel .name}}\n")
+	applied := fixture.run("new", "handler", "name=create_order")
+	again := fixture.run("new", "stc/kind", "name=handler")
+
+	// Assert
+	if want := (outcome{stdout: builtinList}); listed != want {
+		test.Errorf("list = %+v, want %+v", listed, want)
+	}
+	want := outcome{stdout: "created .stc/kinds/handler/kind.yaml\ncreated .stc/kinds/handler/notes/{{snake .name}}.md.tmpl\n\n" +
+		"stc/kind:\n  Write the text of .stc/kinds/handler/notes/{{snake .name}}.md.tmpl, then try it:\n" +
+		"    stc new handler name=example -dry-run -diff\n  stc check plans the example of .stc/kinds/handler/kind.yaml.\n"}
+	if created != want {
+		test.Errorf("new stc/kind = %+v, want %+v", created, want)
+	}
+	wantManifest := "# The recipe of stc new handler; stc schema kind gives every field.\ndescription: TODO what handler makes\n" +
+		"params:\n  name:\n    help: the name of the new handler\n    type: words\nexamples:\n  - name: example\n"
+	if got := fixture.read(".stc/kinds/handler/kind.yaml"); got != wantManifest {
+		test.Errorf("kind.yaml = %q, want %q", got, wantManifest)
+	}
+	if want := (outcome{stdout: "checked 1 kinds and 1 examples\n"}); checked != want {
+		test.Errorf("check = %+v, want %+v", checked, want)
+	}
+	if want := (outcome{stdout: "created notes/create_order.md\n"}); applied != want {
+		test.Errorf("new handler = %+v, want %+v", applied, want)
+	}
+	if got := fixture.read("notes/create_order.md"); got != "# CreateOrder\n" {
+		test.Errorf("create_order.md = %q, want %q", got, "# CreateOrder\n")
+	}
+	if again.code != 1 || !strings.Contains(again.stderr, `gives ".stc/kinds/handler/kind.yaml", which already exists`) {
+		test.Errorf("second new stc/kind = %+v, want the refusal of the existing kind.yaml", again)
+	}
+}
+
+// stc/config writes config.yaml with markers, where stc/value and stc/source insert; the values
+// reach the templates, and a source of stc/source waits for stc fetch.
+func TestStc_Builtin_ConfigTakesValuesAndSources(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, kindK(nameParam, map[string]string{"out.txt.tmpl": "{{.project.module_path}}\n"}))
+
+	// Act
+	configured := fixture.run("new", "stc/config")
+	valued := fixture.run("new", "stc/value", "key=module_path", "value=example.com/shop")
+	sourced := fixture.run("new", "stc/source", "name=acme", "git=https://example.com/kinds", "ref=v1", "trust=true")
+	applied := fixture.run("new", "k", "name=a")
+	used := fixture.run("new", "acme/module", "name=a")
+
+	// Assert
+	if want := (outcome{stdout: "created .stc/config.yaml\n\nstc/config:\n  Add values with stc new stc/value key=<key> value=<value>, sources with stc new stc/source.\n"}); configured != want {
+		test.Errorf("new stc/config = %+v, want %+v", configured, want)
+	}
+	if want := (outcome{stdout: "updated .stc/config.yaml\n\nstc/value:\n  Templates now have {{.project.module_path}}.\n"}); valued != want {
+		test.Errorf("new stc/value = %+v, want %+v", valued, want)
+	}
+	if want := (outcome{stdout: "updated .stc/config.yaml\n\nstc/source:\n  Run stc fetch, then stc list shows the kinds of acme.\n"}); sourced != want {
+		test.Errorf("new stc/source = %+v, want %+v", sourced, want)
+	}
+	wantConfig := `# The configuration of stc in this project; stc schema config gives every field.
+
+# Values every template sees as {{.project.<key>}}: stc new stc/value adds one.
+values:
+  module_path: "example.com/shop"
+  # stc:values
+
+# Repositories of kinds shared by projects: stc new stc/source adds one, stc fetch fetches them.
+sources:
+  acme:
+    git: "https://example.com/kinds"
+    ref: "v1"
+    trust: true
+  # stc:sources
+`
+	if got := fixture.read(".stc/config.yaml"); got != wantConfig {
+		test.Errorf("config.yaml = %q, want %q", got, wantConfig)
+	}
+	if want := (outcome{stdout: "created out.txt\n"}); applied != want {
+		test.Errorf("new k = %+v, want %+v", applied, want)
+	}
+	if got := fixture.read("out.txt"); got != "example.com/shop\n" {
+		test.Errorf("out.txt = %q, want the value of config.yaml", got)
+	}
+	if want := (outcome{stderr: "stc: source \"acme\" is not fetched: run stc fetch\n", code: 1}); used != want {
+		test.Errorf("new acme/module = %+v, want %+v", used, want)
+	}
+}
+
+// stc/template, stc/insert and stc/partial add templates to a kind and partials to the project, each
+// named as stc reads it.
+func TestStc_Builtin_TemplatesInsertsAndPartials(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+
+	// Act
+	templated := fixture.run("new", "stc/template", "kind=k", "file=b/{{snake .name}}.txt")
+	inserted := fixture.run("new", "stc/insert", "kind=k", "file=routes.go", "anchor=routes")
+	partial := fixture.run("new", "stc/partial", "name=go/header")
+
+	// Assert
+	if want := (outcome{stdout: "created .stc/kinds/k/b/{{snake .name}}.txt.tmpl\n\nstc/template:\n  Write the text of .stc/kinds/k/b/{{snake .name}}.txt.tmpl.\n"}); templated != want {
+		test.Errorf("new stc/template = %+v, want %+v", templated, want)
+	}
+	if want := (outcome{stdout: "created .stc/kinds/k/routes.go@routes.tmpl\n\nstc/insert:\n" +
+		"  Write the text of .stc/kinds/k/routes.go@routes.tmpl, and put a line with\n" +
+		"  stc:routes into routes.go where the text goes, such as // stc:routes.\n"}); inserted != want {
+		test.Errorf("new stc/insert = %+v, want %+v", inserted, want)
+	}
+	if want := (outcome{stdout: "created .stc/partials/go/header.tmpl\n\nstc/partial:\n" +
+		"  Write the text of .stc/partials/go/header.tmpl; a template uses it as\n    {{template \"go/header\" .}}\n"}); partial != want {
+		test.Errorf("new stc/partial = %+v, want %+v", partial, want)
+	}
+	if got, want := fixture.read(".stc/partials/go/header.tmpl"), "{{/* TODO the text of the partial go/header */}}\n"; got != want {
+		test.Errorf("header.tmpl = %q, want %q", got, want)
+	}
+}
+
+// The built-in kinds are no source of config.yaml: a source cannot take their name, stc fetch has
+// nothing to fetch for them, and without .stc/ the kinds of a project are refused.
+func TestStc_Builtin_Refusals(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	named := newFixture(test, fstest.MapFS{".stc/config.yaml": templateFile("sources:\n  stc:\n    git: https://example.com/kinds\n    ref: v1\n")})
+	plain := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+	empty := newFixture(test, fstest.MapFS{})
+
+	// Act
+	listed := named.run("list")
+	fetched := plain.run("fetch")
+	show := empty.run("show", "k")
+
+	// Assert
+	if want := (outcome{stderr: "stc: .stc/config.yaml: source \"stc\" is the name of the kinds built into stc: choose another name\n", code: 1}); listed != want {
+		test.Errorf("list = %+v, want %+v", listed, want)
+	}
+	if want := (outcome{stdout: "no sources in .stc/config.yaml\n"}); fetched != want {
+		test.Errorf("fetch = %+v, want %+v", fetched, want)
+	}
+	if want := (outcome{stderr: "stc: no .stc directory in \"" + empty.resolvedRoot() + "\" or its parents: in the project root, start one with stc new stc/kind name=<kind>\n", code: 1}); show != want {
+		test.Errorf("show = %+v, want %+v", show, want)
+	}
+}

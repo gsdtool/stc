@@ -66,6 +66,7 @@ type source struct {
 	spec     sourceSpec
 	commit   string            // from the lock, "" when not fetched
 	dir      string            // the files of the commit in the cache, "" when not there
+	files    fs.FS             // the files of dir, or of stc for the built-in source
 	problem  string            // why it cannot be used, "" when it can
 	partials map[string]string // of the source, read on first use
 }
@@ -96,7 +97,6 @@ func commitDir(cache, git, commit string) string {
 // readSources checks the sources of config.yaml against sources.lock and the cache, and gives each
 // as a run can use it: a source not fetched, or changed since, has the problem that says so.
 func (current *project) readSources(specs map[string]sourceSpec) []string {
-	current.sources = map[string]*source{}
 	if len(specs) == 0 {
 		return nil
 	}
@@ -104,6 +104,8 @@ func (current *project) readSources(specs map[string]sourceSpec) []string {
 	for _, name := range slices.Sorted(maps.Keys(specs)) {
 		spec := specs[name]
 		switch {
+		case name == builtinSource:
+			refusals = append(refusals, fmt.Sprintf(msgSourceBuiltin, projectDirectory+"/"+configFile, name))
 		case !keyPattern.MatchString(name):
 			refusals = append(refusals, fmt.Sprintf(msgSourceNameInvalid, projectDirectory+"/"+configFile, name))
 		case spec.Git == "" || spec.Ref == "":
@@ -137,6 +139,8 @@ func (current *project) readSources(specs map[string]sourceSpec) []string {
 			if info, err := os.Stat(usable.dir); err != nil || !info.IsDir() {
 				usable.problem = fmt.Sprintf(msgSourceNotFetched, name)
 				usable.dir = ""
+			} else {
+				usable.files = os.DirFS(usable.dir)
 			}
 		}
 		current.sources[name] = usable
@@ -187,30 +191,31 @@ func qualify(name string, from *kind) string {
 	return from.source + sourceKindSep + name
 }
 
-// sourceKindNames gives the kinds of the sources a run can use, as source/kind, in name order.
-func (current *project) sourceKindNames() []string {
+// sourceKindNames gives the kinds of the sources a run can use, as source/kind, in name order:
+// of the built-in source only with builtin, else of the others.
+func (current *project) sourceKindNames(builtin bool) []string {
 	var names []string
 	for _, sourceName := range slices.Sorted(maps.Keys(current.sources)) {
 		usable := current.sources[sourceName]
-		if usable.problem != "" {
+		if usable.problem != "" || (sourceName == builtinSource) != builtin {
 			continue
 		}
-		for _, kindName := range kindsIn(filepath.Join(usable.dir, projectDirectory, kindsDirectory)) {
+		for _, kindName := range kindsIn(usable.files, kindsDisplay()) {
 			names = append(names, sourceName+sourceKindSep+kindName)
 		}
 	}
 	return names
 }
 
-// kindsIn gives the directories of kindsDir that have a kind.yaml, in name order.
-func kindsIn(kindsDir string) []string {
-	entries, err := os.ReadDir(kindsDir)
+// kindsIn gives the directories of kindsDir in files that have a kind.yaml, in name order.
+func kindsIn(files fs.FS, kindsDir string) []string {
+	entries, err := fs.ReadDir(files, kindsDir)
 	if err != nil {
 		return nil
 	}
 	var names []string
 	for _, entry := range entries {
-		if _, err := os.Stat(filepath.Join(kindsDir, entry.Name(), manifestFile)); entry.IsDir() && err == nil {
+		if _, err := fs.Stat(files, kindsDir+"/"+entry.Name()+"/"+manifestFile); entry.IsDir() && err == nil {
 			names = append(names, entry.Name())
 		}
 	}
@@ -236,29 +241,28 @@ func (current *project) untrustedCommands(loaded *kind) []string {
 	return refusals
 }
 
-// sourceKindPlace gives where the kind kindName of a source is, or the refusal of a source the run
-// cannot use.
-func (current *project) sourceKindPlace(sourceName, kindName string) (directory, displayPath string, partials map[string]string, refusals []string) {
+// sourceKindPlace gives the files the kind kindName of a source is in, or the refusal of a source
+// the run cannot use.
+func (current *project) sourceKindPlace(sourceName, kindName string) (files fs.FS, displayPath string, partials map[string]string, refusals []string) {
 	usable, known := current.sources[sourceName]
 	if !known {
-		return "", "", nil, []string{current.unknownKind(sourceName + sourceKindSep + kindName)}
+		return nil, "", nil, []string{current.unknownKind(sourceName + sourceKindSep + kindName)}
 	}
 	if usable.problem != "" {
-		return "", "", nil, []string{usable.problem}
+		return nil, "", nil, []string{usable.problem}
 	}
 	if usable.partials == nil {
-		partials, partialRefusals := readPartials(usable.dir)
+		partials, partialRefusals := readPartials(usable.files)
 		if len(partialRefusals) > 0 {
 			for index, line := range partialRefusals {
 				partialRefusals[index] = strings.Replace(line, "stc: ", "stc: "+sourceName+sourceKindSep, 1)
 			}
-			return "", "", nil, partialRefusals
+			return nil, "", nil, partialRefusals
 		}
 		usable.partials = partials
 	}
-	directory = filepath.Join(usable.dir, projectDirectory, kindsDirectory, kindName)
 	displayPath = sourceName + sourceKindSep + kindsDisplay() + "/" + kindName + "/" + manifestFile
-	return directory, displayPath, usable.partials, nil
+	return usable.files, displayPath, usable.partials, nil
 }
 
 // runFetch fetches the sources of config.yaml and writes sources.lock: a source whose lock entry
@@ -278,7 +282,9 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
-	if len(current.sources) == 0 {
+	fetched := maps.Clone(current.sources)
+	delete(fetched, builtinSource)
+	if len(fetched) == 0 {
 		printLines(stdout, []string{msgNoSources})
 		return exitSuccess
 	}
@@ -296,8 +302,8 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 
 	written := lockDocument{Sources: map[string]lockedSource{}}
 	var lines []string
-	for _, name := range slices.Sorted(maps.Keys(current.sources)) {
-		spec := current.sources[name].spec
+	for _, name := range slices.Sorted(maps.Keys(fetched)) {
+		spec := fetched[name].spec
 		locked, isLocked := lock.Sources[name]
 		keep := isLocked && !*update && locked.Git == spec.Git && locked.Ref == spec.Ref
 		commit, fetched, problem := "", false, ""

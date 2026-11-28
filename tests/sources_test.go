@@ -112,7 +112,7 @@ func TestStc_Sources_FetchThenUseKinds(test *testing.T) {
 	if got := fixture.read(".stc/sources.lock"); got != wantLock {
 		test.Errorf("sources.lock = %q, want %q", got, wantLock)
 	}
-	if want := (outcome{stdout: "k\nacme/domain\nacme/module\n"}); listed != want {
+	if want := (outcome{stdout: "k\nacme/domain\nacme/module\n" + builtinList}); listed != want {
 		test.Errorf("list = %+v, want %+v", listed, want)
 	}
 	if want := (outcome{stdout: "created billing/module.txt\n"}); created != want {

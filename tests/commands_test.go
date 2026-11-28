@@ -9,7 +9,8 @@ import (
 	"testing/fstest"
 )
 
-// list prints each kind with the first line of its description, in name order; -json as data.
+// list prints each kind with the first line of its description, in name order, the built-in kinds
+// last; -json as data.
 func TestStc_List_PrintsKinds(test *testing.T) {
 	test.Parallel()
 	// Arrange
@@ -20,12 +21,12 @@ func TestStc_List_PrintsKinds(test *testing.T) {
 	data := fixture.run("list", "-json")
 
 	// Assert
-	if want := (outcome{stdout: "domain\nmodule\nstore\n"}); text != want {
+	if want := (outcome{stdout: "domain\nmodule\nstore\n" + builtinList}); text != want {
 		test.Errorf("list = %+v, want %+v", text, want)
 	}
 	var kinds []struct{ Name, Description string }
-	if err := json.Unmarshal([]byte(data.stdout), &kinds); err != nil || len(kinds) != 3 || kinds[1].Name != "module" {
-		test.Errorf("list -json = %+v (%v), want the three kinds", data, err)
+	if err := json.Unmarshal([]byte(data.stdout), &kinds); err != nil || len(kinds) != 10 || kinds[1].Name != "module" || kinds[3].Name != "stc/config" {
+		test.Errorf("list -json = %+v (%v), want the three kinds and the built-in ones", data, err)
 	}
 }
 

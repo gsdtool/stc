@@ -1,0 +1,19 @@
+description: |-
+  a new kind: its kind.yaml and its first template
+  Starts .stc/ when the project has none.
+delims: ["[[", "]]"]
+params:
+  name:
+    help: the name of the kind, its directory in .stc/kinds
+    type: words
+  file:
+    help: where the first template puts its file, itself a template of the kind's parameters
+    default: "{{snake .name}}.txt"
+examples:
+  - name: handler
+  - name: handler
+    file: "internal/handlers/{{snake .name}}.go"
+next: |-
+  Write the text of .stc/kinds/{{snake .name}}/{{.file}}.tmpl, then try it:
+    stc new {{snake .name}} name=example -dry-run -diff
+  stc check plans the example of .stc/kinds/{{snake .name}}/kind.yaml.

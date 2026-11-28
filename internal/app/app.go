@@ -34,6 +34,8 @@ const (
 
 Applies the kinds of the project in .stc/kinds/: creates files and inserts text into existing
 files at stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
+The built-in kinds stc/kind, stc/config and the others write .stc/ itself: in a directory without
+one, stc new stc/kind name=<kind> starts a project.
 
 commands:
   new <kind> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
@@ -41,7 +43,7 @@ commands:
                     parameters from a JSON or YAML file, or from stdin for -;
                     -dry-run -diff prints the changes as a unified diff;
                     -no-run skips the after commands of the kinds
-  list [-json]      list the kinds
+  list [-json]      list the kinds, the built-in stc/ kinds last
   show <kind> [-json]
                     show the parameters, includes, commands and examples of a kind
   check [-update]   check every kind and plan its examples, comparing each with
@@ -64,7 +66,7 @@ commands:
 	msgAtOutside          = "stc: -at %q is outside the project %q"
 	msgSchemaUnknown      = "stc: no schema %q: write stc schema kind or stc schema config"
 	msgNoWorkingDirectory = "stc: the current directory cannot be read: %s"
-	msgNoProject          = "stc: no .stc directory in %q or its parents: create .stc/kinds/<kind>/kind.yaml in the project root"
+	msgNoProject          = "stc: no .stc directory in %q or its parents: in the project root, start one with stc new stc/kind name=<kind>"
 	msgValuesUnreadable   = "stc: -values %q cannot be read: %s"
 	msgValuesInvalid      = "stc: -values %q is not JSON or YAML: %s"
 	msgValuesNotMapping   = "stc: -values %q is not a mapping of parameters to values"
@@ -78,9 +80,10 @@ commands:
 	msgWrongShape          = "stc: %s:%s: expected %s, found %s"
 	msgYAMLInvalid         = "stc: %s: %s"
 	msgConfigKeyInvalid    = "stc: %s: key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
-	msgNoKinds             = "stc: %s has no kinds: put a kind in %s/<kind>/kind.yaml"
+	msgNoKinds             = "stc: %s has no kinds: put a kind in %s/<kind>/kind.yaml, or start one with stc new stc/kind name=<kind>"
 	msgUnknownKind         = "stc: kind %q does not exist; kinds: %s"
 	msgKindWithoutManifest = "stc: kind %q has no kind.yaml: add %s"
+	msgSourceBuiltin       = "stc: %s: source %q is the name of the kinds built into stc: choose another name"
 	msgSourceNameInvalid   = "stc: %s: source %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
 	msgSourceIncomplete    = "stc: %s: source %q needs git and ref"
 	msgSourceDash          = "stc: %s: source %q has a git or ref that starts with - or has a control character"
@@ -300,7 +303,7 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 		return report.refuse([]string{msgDiffWithoutDryRun})
 	}
 
-	current, refusals := openProject()
+	current, refusals := openProjectOrNot(true)
 	if len(refusals) > 0 {
 		return report.refuse(refusals)
 	}
@@ -417,13 +420,13 @@ func runList(args []string, stdout, stderr io.Writer) int {
 	if len(positional) > 0 {
 		return refuse(stderr, []string{fmt.Sprintf(msgExtraArgument, "list", positional[0])})
 	}
-	current, refusals := openProject()
+	current, refusals := openProjectOrNot(true)
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
 
 	var kinds []*kind
-	for _, name := range current.kindNames() {
+	for _, name := range append(current.kindNames(), current.sourceKindNames(true)...) {
 		loaded, loadRefusals := current.loadKind(name)
 		refusals = append(refusals, loadRefusals...)
 		if loaded != nil {
@@ -432,9 +435,6 @@ func runList(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
-	}
-	if len(kinds) == 0 {
-		return refuse(stderr, []string{fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())})
 	}
 	printKinds(stdout, kinds, *asJSON)
 	return exitSuccess
@@ -448,7 +448,7 @@ func runShow(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return exitOfFlags(err)
 	}
-	current, refusals := openProject()
+	current, refusals := openProjectOrNot(true)
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}

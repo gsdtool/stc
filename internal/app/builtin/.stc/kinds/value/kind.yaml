@@ -1,0 +1,11 @@
+description: a new value of config.yaml, which every template sees as {{.project.<key>}}
+delims: ["[[", "]]"]
+params:
+  key:
+    help: the name of the value
+  value:
+    help: the value
+examples:
+  - key: module_path
+    value: example.com/shop
+next: Templates now have {{"{{"}}.project.{{.key}}{{"}}"}}.

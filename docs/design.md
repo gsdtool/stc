@@ -34,7 +34,8 @@ failed write is undone.
 ```
 
 - stc finds the project by walking up from the current directory to the first directory with
-  `.stc/`. Without one, every command except `help` and `version` is a refusal.
+  `.stc/`. Without one, only the built-in kinds work (see Later phases), in the current directory;
+  every other kind is a refusal.
 - Output paths are relative to the project root, wherever stc is run from, so the same command
   gives the same files from any subdirectory.
 - A kind is a direct subdirectory of `.stc/kinds/` with a `kind.yaml`. Every `*.tmpl` under it is a
@@ -236,6 +237,17 @@ Exit codes stay: 0 success, 1 refusal, 2 failed write. 3 is reserved for phase 3
   Templates of a source only create and insert, which stc checks; commands run code stc cannot
   check, so a kind of a source with a `data` run or an `after` is refused until the source has
   `trust: true` (as Copier asks for `--trust`), and `stc show` lists its commands to read first.
+- **Built-in kinds** (implemented). Starting a project meant writing `.stc/kinds/<kind>/kind.yaml`
+  and a template by hand, with the layout in mind. stc now carries a source of its own, `stc`,
+  embedded in the binary: `stc/kind`, `stc/template`, `stc/insert`, `stc/partial`, `stc/config`,
+  `stc/value`, `stc/source`. They are ordinary kinds read through the same code as any source (the
+  reading goes through `fs.FS`, a directory on disk or the embedded files), so they also show what
+  kinds can do: `delims: ["[[", "]]"]` keeps the `{{` of the templates they write, and `stc/value`
+  and `stc/source` insert at markers that `stc/config` puts into `config.yaml`. Not a `stc init`
+  command: a kind is already the way stc writes files, with dry run, diff and refusals for free.
+  They run without `.stc/` (the current directory is the root), so the first one starts the
+  project. `stc list` shows them after the project's kinds; refusals that list kinds leave them
+  out.
 
 ## Decisions of phase 1
 

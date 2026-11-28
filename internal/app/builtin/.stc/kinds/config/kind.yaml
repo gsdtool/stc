@@ -1,0 +1,5 @@
+description: the config.yaml of the project, with places for stc/value and stc/source
+delims: ["[[", "]]"]
+examples:
+  - {}
+next: Add values with stc new stc/value key=<key> value=<value>, sources with stc new stc/source.

@@ -37,7 +37,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "no project", files: fstest.MapFS{}, args: []string{"new", "k"},
-			want: `stc: no .stc directory in "{root}" or its parents: create .stc/kinds/<kind>/kind.yaml in the project root`,
+			want: `stc: no .stc directory in "{root}" or its parents: in the project root, start one with stc new stc/kind name=<kind>`,
 		},
 		{
 			name: "no kind", files: simple, args: []string{"new"},
@@ -53,7 +53,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "no kinds", files: fstest.MapFS{".stc/kinds": &fstest.MapFile{Mode: fs.ModeDir | 0o755}}, args: []string{"new", "zz"},
-			want: `stc: .stc/kinds has no kinds: put a kind in .stc/kinds/<kind>/kind.yaml`,
+			want: `stc: .stc/kinds has no kinds: put a kind in .stc/kinds/<kind>/kind.yaml, or start one with stc new stc/kind name=<kind>`,
 		},
 		{
 			name: "kind without kind.yaml", files: fstest.MapFS{".stc/kinds/m/a.txt.tmpl": templateFile("a")}, args: []string{"new", "m"},

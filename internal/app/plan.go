@@ -84,7 +84,7 @@ func (current *planner) plan(top *node) (writePlan, []string) {
 
 // planNode plans the templates of a node in path order, its next, then its includes in order.
 func (current *planner) planNode(planned *node) {
-	templatePaths, err := listTemplates(planned.kind.directory)
+	templatePaths, err := listTemplates(planned.kind.files, planned.kind.directory)
 	if err != nil {
 		current.refusals = append(current.refusals, planned.refusal(msgTemplatesUnreadable, err.Error()))
 		return
@@ -117,19 +117,15 @@ func (current *planner) planNode(planned *node) {
 	}
 }
 
-// listTemplates gives the *.tmpl files under kindDirectory as slash paths from it, in path order.
-func listTemplates(kindDirectory string) ([]string, error) {
+// listTemplates gives the *.tmpl files under the directory of files as slash paths from it, in
+// path order.
+func listTemplates(files fs.FS, directory string) ([]string, error) {
 	var templatePaths []string
-	err := filepath.WalkDir(kindDirectory, func(filePath string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(files, directory, func(filePath string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(filePath, templateSuffix) {
 			return err
 		}
-
-		relative, err := filepath.Rel(kindDirectory, filePath)
-		if err != nil {
-			return fmt.Errorf("template path: %w", err)
-		}
-		templatePaths = append(templatePaths, filepath.ToSlash(relative))
+		templatePaths = append(templatePaths, strings.TrimPrefix(filePath, directory+"/"))
 		return nil
 	})
 	if err != nil {
@@ -144,7 +140,7 @@ func listTemplates(kindDirectory string) ([]string, error) {
 // from the project root; skip says the path gives no file name, so the template gives no file.
 func (current *planner) readTemplate(planned *node, templatePath, pathTemplate string) (text, filePath string, skip bool, refusal string) {
 	subject := fmt.Sprintf("template %q", templatePath)
-	source, err := os.ReadFile(filepath.Join(planned.kind.directory, filepath.FromSlash(templatePath)))
+	source, err := fs.ReadFile(planned.kind.files, planned.kind.directory+"/"+templatePath)
 	if err != nil {
 		return "", "", false, fmt.Sprintf(msgTemplateUnreadable, templatePath, err.Error())
 	}

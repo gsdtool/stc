@@ -42,6 +42,15 @@ go build -o <dir>/stc .     # or a binary where you want it
 
 ## A project
 
+Start one with the built-in kinds, in the project root:
+
+```sh
+stc new stc/kind name=handler file='internal/handlers/{{snake .name}}.go'
+```
+
+They are described under [Built-in kinds](#built-in-kinds). What they write is plain files, the
+same as written by hand:
+
 ```text
 shop/
   .stc/
@@ -99,7 +108,7 @@ stc version | stc help
   the diffs are under `"diff"`, by path. `-diff` without `-dry-run` is a refusal.
 - `-no-run` writes the files and skips the `after` commands, listing them.
 - `-json` prints the result, the plan or the refusals as one JSON document on stdout.
-- `list` lists the kinds; `show` prints a kind's parameters, includes, the commands it runs and its
+- `list` lists the kinds, the built-in `stc/` kinds last; `show` prints a kind's parameters, includes, the commands it runs and its
   examples.
 - `check` checks every kind — `kind.yaml`, templates that parse, includes of kinds that exist, no
   cycles — and plans each example against the project as it is, writing nothing. An example with
@@ -328,6 +337,39 @@ when the file already has the text as whole lines — so a repeated run does not
 followed by an upper case one; a run of capitals before a capital with a lower case letter is a
 word of its own (`HTTPServer` → `http`, `server`). Only Latin letters and digits are allowed, and
 the first word starts with a letter; any other value is a refusal.
+
+## Built-in kinds
+
+stc has kinds of its own, `stc/<kind>`, that write `.stc/` itself, so a project needs no files to
+start from. They work in a directory without `.stc/` too: there they write into the current
+directory, which their files make a project. Like every kind, they create only new files and insert
+only at markers, and `-dry-run -diff` shows what they write.
+
+| Kind | Parameters | Writes |
+|---|---|---|
+| `stc/kind` | `name`, `file` (default `{{snake .name}}.txt`) | `.stc/kinds/<name>/kind.yaml` with a `name` parameter and an example, and the template `<file>.tmpl` |
+| `stc/template` | `kind`, `file` | `.stc/kinds/<kind>/<file>.tmpl`, one more file of the kind |
+| `stc/insert` | `kind`, `file`, `anchor` | `.stc/kinds/<kind>/<file>@<anchor>.tmpl`; the file needs a line with `stc:<anchor>` |
+| `stc/partial` | `name`, such as `go/header` | `.stc/partials/<name>.tmpl` |
+| `stc/config` | none | `.stc/config.yaml` with the markers `stc:values` and `stc:sources` |
+| `stc/value` | `key`, `value` | `key: "value"` above `# stc:values` of `config.yaml` |
+| `stc/source` | `name`, `git`, `ref`, `trust` (default `false`) | the source above `# stc:sources` of `config.yaml` |
+
+`file` is a path template of the kind's own parameters, written as it is: `stc/kind name=handler
+file='internal/{{snake .name}}.go'` gives the template `internal/{{snake .name}}.go.tmpl`. A new
+template holds only a comment to replace with its text. A `config.yaml` written by hand has no
+markers: add `# stc:values` under `values:` or `# stc:sources` under `sources:` for `stc/value` and
+`stc/source`. A source of `config.yaml` cannot be named `stc`.
+
+```sh
+mkdir shop && cd shop
+stc new stc/config
+stc new stc/value key=module_path value=example.com/shop
+stc new stc/kind name=module file='internal/{{snake .name}}/doc.go'
+# write the template: package {{snake .name}} // of {{.project.module_path}}
+stc check
+stc new module name=billing
+```
 
 ## Sources
 

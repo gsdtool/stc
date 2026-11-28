@@ -4,8 +4,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -121,14 +121,14 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 
 // checkTemplates gives the refusals of the templates of a kind that do not parse, text or path.
 func checkTemplates(checked *kind, partials map[string]string) []string {
-	templatePaths, err := listTemplates(checked.directory)
+	templatePaths, err := listTemplates(checked.files, checked.directory)
 	if err != nil {
 		return []string{fmt.Sprintf("stc: %s: "+msgTemplatesUnreadable, checked.name, err.Error())}
 	}
 	var refusals []string
 	for _, templatePath := range templatePaths {
 		subject := fmt.Sprintf("template %q", templatePath)
-		source, err := os.ReadFile(filepath.Join(checked.directory, filepath.FromSlash(templatePath)))
+		source, err := fs.ReadFile(checked.files, checked.directory+"/"+templatePath)
 		if err != nil {
 			refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgTemplateUnreadable, checked.name, templatePath, err.Error()))
 			continue
