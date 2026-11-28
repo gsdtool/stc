@@ -129,8 +129,8 @@ func openProjectOrNot(orNot bool) (*project, []string) {
 // checkConfig decodes config.yaml at displayPath and gives the refusals of its values and sources.
 func checkConfig(displayPath string, source []byte) (configDocument, []string) {
 	var config configDocument
-	if refusal := decodeStrict(displayPath, source, &config); refusal != "" {
-		return config, []string{refusal}
+	if refusals := decodeStrict(displayPath, source, &config); len(refusals) > 0 {
+		return config, refusals
 	}
 	var refusals []string
 	for _, key := range slices.Sorted(maps.Keys(config.Values)) {
@@ -313,8 +313,8 @@ func (current *project) loadKind(name string) (*kind, []string) {
 
 // parse decodes kind.yaml from source into the kind and validates it.
 func (loaded *kind) parse(source []byte) []string {
-	if refusal := decodeStrict(loaded.displayPath, source, &loaded.manifest); refusal != "" {
-		return []string{refusal}
+	if refusals := decodeStrict(loaded.displayPath, source, &loaded.manifest); len(refusals) > 0 {
+		return refusals
 	}
 	var document yaml.Node
 	if err := yaml.Unmarshal(source, &document); err == nil && len(document.Content) > 0 {
@@ -562,25 +562,39 @@ var (
 	yamlTypeError  = regexp.MustCompile(`^line (\d+): cannot unmarshal !!(\w+)(?: .*)? into (\S+)$`)
 )
 
-// decodeStrict decodes source into target, refusing unknown fields, and gives the refusal line.
-func decodeStrict(displayPath string, source []byte, target any) string {
+// yamlLine is the line a YAML error starts with.
+var yamlLine = regexp.MustCompile(`^line (\d+): (.*)$`)
+
+// decodeStrict decodes source into target, refusing unknown fields, and gives a refusal line per
+// problem, each with the file and line as path:line.
+func decodeStrict(displayPath string, source []byte, target any) []string {
 	decoder := yaml.NewDecoder(bytes.NewReader(source))
 	decoder.KnownFields(true)
 	err := decoder.Decode(target)
 	if err == nil || errors.Is(err, io.EOF) { // an empty file is an empty document
-		return ""
+		return nil
 	}
+	problems := []string{strings.TrimPrefix(err.Error(), "yaml: ")}
 	if typeErr, isType := errors.AsType[*yaml.TypeError](err); isType && len(typeErr.Errors) > 0 {
-		problem := typeErr.Errors[0]
+		problems = typeErr.Errors
+	}
+	refusals := make([]string, 0, len(problems))
+	for _, problem := range problems {
 		if match := yamlFieldError.FindStringSubmatch(problem); match != nil {
-			return fmt.Sprintf(msgUnknownField, displayPath, match[1], match[2])
+			refusals = append(refusals, fmt.Sprintf(msgUnknownField, displayPath, match[1], match[2]))
+			continue
 		}
 		if match := yamlTypeError.FindStringSubmatch(problem); match != nil {
-			return fmt.Sprintf(msgWrongShape, displayPath, match[1], yamlShape(match[3]), yamlTag(match[2]))
+			refusals = append(refusals, fmt.Sprintf(msgWrongShape, displayPath, match[1], yamlShape(match[3]), yamlTag(match[2])))
+			continue
 		}
-		return fmt.Sprintf(msgYAMLInvalid, displayPath, problem)
+		if match := yamlLine.FindStringSubmatch(problem); match != nil {
+			refusals = append(refusals, fmt.Sprintf(msgYAMLInvalidAt, displayPath, match[1], match[2]))
+			continue
+		}
+		refusals = append(refusals, fmt.Sprintf(msgYAMLInvalid, displayPath, problem))
 	}
-	return fmt.Sprintf(msgYAMLInvalid, displayPath, strings.TrimPrefix(err.Error(), "yaml: "))
+	return refusals
 }
 
 // yamlTag names a YAML tag for the writer of the file.
@@ -598,7 +612,7 @@ func yamlTag(tag string) string {
 // yamlShape names the Go type the decoder wanted as a YAML shape.
 func yamlShape(goType string) string {
 	switch {
-	case strings.HasPrefix(goType, "map["), strings.HasPrefix(goType, "main."):
+	case strings.HasPrefix(goType, "map["), strings.Contains(goType, "."): // a map or a struct of stc
 		return "a mapping"
 	case strings.HasPrefix(goType, "[]"):
 		return "a list"

@@ -132,6 +132,10 @@ func commandsOf(top *node) []plannedCommand {
 	return commands
 }
 
+// waitDelay is how long a command killed at its timeout may keep its output open: a process it
+// started, still running, does not keep stc waiting past it.
+const waitDelay = 2 * time.Second
+
 // runCommand runs one after command in the project at root; its output goes to output, so stdout
 // stays the report of stc.
 func runCommand(root string, command plannedCommand, output io.Writer) error {
@@ -145,6 +149,7 @@ func runCommand(root string, command plannedCommand, output io.Writer) error {
 	run.Dir = filepath.Join(root, filepath.FromSlash(command.dir))
 	run.Env = append(os.Environ(), envProject+"="+root, envAt+"="+command.at)
 	run.Stdout, run.Stderr = output, output
+	run.WaitDelay = waitDelay
 	err := run.Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return fmt.Errorf(msgAfterTimeout, command.timeout)

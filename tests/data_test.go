@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // helperRun gives a run of kind.yaml that runs the data helper with args, as YAML.
@@ -231,5 +232,46 @@ func TestStc_Partials_SharedByEveryKind(test *testing.T) {
 	}
 	if want := (outcome{stderr: "stc: .stc/partials/broken.tmpl does not parse: broken:1: unclosed action\n", code: 1}); refused != want {
 		test.Errorf("broken = %+v, want %+v", refused, want)
+	}
+}
+
+// A data command killed at its timeout does not keep stc waiting for a process it started, which
+// still holds its output open.
+func TestStc_Data_TimeoutWithOrphan_RefusedInTime(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, kindK("data:\n  info:\n    run: "+helperRun("orphan")+"\n    timeout: 200ms\n", map[string]string{"a.txt.tmpl": "{{.info}}"}))
+
+	// Act
+	start := time.Now()
+	result := fixture.run("new", "k")
+	elapsed := time.Since(start)
+
+	// Assert
+	if result.code != 1 || !strings.Contains(result.stderr, "did not finish in 200ms") {
+		test.Errorf("run = %+v, want the refusal of the timeout", result)
+	}
+	if elapsed > 4*time.Second {
+		test.Errorf("run took %s, want it to stop soon after the timeout", elapsed)
+	}
+}
+
+// -values gives each scalar as it is written, as the command line would: a number keeps its
+// digits, and a date is text.
+func TestStc_Values_ScalarsAsWritten(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, kindK("params:\n  a: {}\n  b: {}\n  c: {}\n  d: {type: list}\n", map[string]string{"out.txt.tmpl": "{{.a}}|{{.b}}|{{.c}}|{{join .d \"+\"}}"}))
+	fixture.write("values.yaml", "a: 1.10\nb: 0755\nc: 2024-01-01\nd: [1e3, x]\n")
+
+	// Act
+	result := fixture.run("new", "k", "-values", "values.yaml")
+
+	// Assert
+	if result.code != 0 {
+		test.Errorf("run = %+v, want success", result)
+	}
+	if got, want := fixture.read("out.txt"), "1.10|0755|2024-01-01|1e3+x"; got != want {
+		test.Errorf("out.txt = %q, want %q", got, want)
 	}
 }

@@ -162,8 +162,8 @@ func (current *project) readLock() (lockDocument, string) {
 	if err != nil {
 		return lock, fmt.Sprintf(msgFileUnreadable, lockDisplay(), err.Error())
 	}
-	if refusal := decodeStrict(lockDisplay(), content, &lock); refusal != "" {
-		return lock, refusal
+	if refusals := decodeStrict(lockDisplay(), content, &lock); len(refusals) > 0 {
+		return lock, strings.Join(refusals, "\n")
 	}
 	if lock.Sources == nil {
 		lock.Sources = map[string]lockedSource{}
@@ -372,7 +372,7 @@ func fetchRef(cache, git, ref string) (string, string) {
 		return "", problem
 	}
 	defer os.RemoveAll(temporary)
-	commit, problem := runGit(temporary, "rev-parse", "FETCH_HEAD")
+	commit, problem := runGit(temporary, "rev-parse", "FETCH_HEAD^{commit}")
 	if problem != "" {
 		return "", problem
 	}
@@ -387,7 +387,7 @@ func fetchCommit(cache, git, commit string) string {
 		return problem
 	}
 	defer os.RemoveAll(temporary)
-	got, problem := runGit(temporary, "rev-parse", "FETCH_HEAD")
+	got, problem := runGit(temporary, "rev-parse", "FETCH_HEAD^{commit}")
 	switch {
 	case problem != "":
 		return problem
@@ -485,6 +485,7 @@ func runGit(directory string, args ...string) (string, string) {
 	command := exec.CommandContext(ctx, "git", args...)
 	command.Dir = directory
 	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="+gitProtocols)
+	command.WaitDelay = waitDelay
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	if err := command.Run(); err != nil {

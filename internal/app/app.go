@@ -80,6 +80,7 @@ commands:
 	msgUnknownField        = "stc: %s:%s: unknown field %q"
 	msgWrongShape          = "stc: %s:%s: expected %s, found %s"
 	msgYAMLInvalid         = "stc: %s: %s"
+	msgYAMLInvalidAt       = "stc: %s:%s: %s"
 	msgConfigKeyInvalid    = "stc: %s: key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
 	msgNoKinds             = "stc: %s has no kinds: put a kind in %s/<kind>/kind.yaml, or start one with stc new stc/kind name=<kind>"
 	msgUnknownKind         = "stc: kind %q does not exist; kinds: %s"

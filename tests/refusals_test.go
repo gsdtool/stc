@@ -99,6 +99,14 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: ` + manifestK + `:3: unknown field "defualt"`,
 		},
 		{
+			name: "kind.yaml fields misspelt, each refused", files: oneTemplate("descripton: d\nparams:\n  name:\n    hlp: x\n    typ: words\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:1: unknown field "descripton"` + "\n" + `stc: ` + manifestK + `:4: unknown field "hlp"` + "\n" + `stc: ` + manifestK + `:5: unknown field "typ"`,
+		},
+		{
+			name: "kind.yaml text for a parameter", files: oneTemplate("params:\n  name: x\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:2: expected a mapping, found a single value`,
+		},
+		{
 			name: "kind.yaml list for mapping", files: oneTemplate("params: [name]\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:1: expected a mapping, found a list`,
 		},
@@ -108,7 +116,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "kind.yaml not YAML", files: oneTemplate("params: [\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
-			want: `stc: ` + manifestK + `: line 1: did not find expected node content`,
+			want: `stc: ` + manifestK + `:1: did not find expected node content`,
 		},
 		{
 			name: "parameter name invalid", files: oneTemplate("params:\n  Name: {}\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},

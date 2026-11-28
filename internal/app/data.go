@@ -56,6 +56,7 @@ func (current *project) loadData(resolved *node, name string, spec dataSpec) (an
 	command := exec.CommandContext(ctx, program, args[1:]...)
 	command.Dir = current.root
 	command.Env = append(os.Environ(), envProject+"="+current.root, envAt+"="+resolved.base)
+	command.WaitDelay = waitDelay
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
@@ -120,19 +121,23 @@ func readValuesFile(source string) (map[string]string, []string) {
 	if err != nil {
 		return nil, []string{fmt.Sprintf(msgValuesUnreadable, source, err.Error())}
 	}
-	var document any
+	var document yaml.Node
 	if err := yaml.Unmarshal(content, &document); err != nil {
 		return nil, []string{fmt.Sprintf(msgValuesInvalid, source, strings.TrimPrefix(err.Error(), "yaml: "))}
 	}
-	mapping, isMapping := document.(map[string]any)
-	if document != nil && !isMapping {
+	if len(document.Content) == 0 {
+		return map[string]string{}, nil
+	}
+	mapping := resolveAlias(document.Content[0])
+	if mapping.Kind != yaml.MappingNode {
 		return nil, []string{fmt.Sprintf(msgValuesNotMapping, source)}
 	}
 
 	values := map[string]string{}
 	var refusals []string
-	for key, value := range mapping {
-		text, problem := valueText(value)
+	for index := 0; index+1 < len(mapping.Content); index += 2 {
+		key := resolveAlias(mapping.Content[index]).Value
+		text, problem := valueText(resolveAlias(mapping.Content[index+1]))
 		switch {
 		case !keyPattern.MatchString(key):
 			refusals = append(refusals, fmt.Sprintf(msgInvalidKey, key))
@@ -146,32 +151,34 @@ func readValuesFile(source string) (map[string]string, []string) {
 	return values, refusals
 }
 
-// valueText gives a value of -values as the command line would give it: a list as items joined by
-// commas, so an item may have no comma.
-func valueText(value any) (string, string) {
-	switch typed := value.(type) {
-	case string, bool, int, int64, uint64, float64:
-		return fmt.Sprint(typed), ""
-	case []any:
-		items := make([]string, 0, len(typed))
-		for _, item := range typed {
-			text, problem := valueText(item)
-			switch {
-			case problem != "" || isList(item):
+// resolveAlias gives the node an alias stands for, or the node.
+func resolveAlias(node *yaml.Node) *yaml.Node {
+	for node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+	return node
+}
+
+// valueText gives a value of -values as the command line would give it: a scalar as it is
+// written, so 1.10 stays 1.10, and a list as items joined by commas, so an item may have no comma.
+func valueText(value *yaml.Node) (string, string) {
+	switch {
+	case value.Kind == yaml.ScalarNode && value.Tag != "!!null":
+		return value.Value, ""
+	case value.Kind == yaml.SequenceNode:
+		items := make([]string, 0, len(value.Content))
+		for _, item := range value.Content {
+			item = resolveAlias(item)
+			if item.Kind != yaml.ScalarNode || item.Tag == "!!null" {
 				return "", msgValuesShape
-			case strings.Contains(text, ",") || strings.TrimSpace(text) == "":
+			}
+			if strings.Contains(item.Value, ",") || strings.TrimSpace(item.Value) == "" {
 				return "", msgValuesItem
 			}
-			items = append(items, text)
+			items = append(items, item.Value)
 		}
 		return strings.Join(items, ","), ""
 	default:
 		return "", msgValuesShape
 	}
-}
-
-// isList says value is a list.
-func isList(value any) bool {
-	_, list := value.([]any)
-	return list
 }

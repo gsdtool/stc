@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"time"
 )
 
@@ -30,6 +31,15 @@ func main() {
 		os.Exit(3)
 	case "sleep": // run longer than any timeout of the tests
 		time.Sleep(time.Minute)
+	case "orphan": // leave a process behind that holds stdout open, then run longer than any timeout
+		child := exec.Command(os.Args[0], "nap")
+		child.Stdout = os.Stdout
+		if err := child.Start(); err != nil {
+			os.Exit(4)
+		}
+		time.Sleep(time.Minute)
+	case "nap": // hold stdout open for a while
+		time.Sleep(6 * time.Second)
 	case "silent": // print nothing
 	}
 }

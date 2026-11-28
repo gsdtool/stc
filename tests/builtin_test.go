@@ -208,7 +208,7 @@ func TestStc_Builtin_RefusesBrokenStcFiles(test *testing.T) {
 	}{
 		{
 			name: "value twice", args: []string{"stc/value", "key=owner", "value=B"},
-			want: `stc: as this run would write it, .stc/config.yaml: line 6: mapping key "owner" already defined at line 5`,
+			want: `stc: as this run would write it, .stc/config.yaml:6: mapping key "owner" already defined at line 5`,
 		},
 		{
 			name: "value key invalid", args: []string{"stc/value", "key=Owner", "value=B"},

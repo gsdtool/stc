@@ -391,3 +391,27 @@ func TestStc_Sources_BrokenLockRepairedByFetchUpdate(test *testing.T) {
 		test.Errorf("new after the repair = %+v, want success", after)
 	}
 }
+
+// The lock of an annotated tag holds the commit the tag points to, not the tag object.
+func TestStc_Sources_AnnotatedTagLocksCommit(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	commit := repository.git("rev-parse", "HEAD")
+	repository.git("tag", "-a", "v2", "-m", "release")
+	fixture := sourceFixture(test, repository, "v2")
+
+	// Act
+	fetched := fixture.run("fetch")
+	again := fixture.run("fetch")
+
+	// Assert
+	if want := (outcome{stdout: "fetched acme v2 at " + commit + "\n"}); fetched != want {
+		test.Errorf("fetch = %+v, want %+v", fetched, want)
+	}
+	if !strings.Contains(fixture.read(".stc/sources.lock"), "commit: "+commit+"\n") {
+		test.Errorf("sources.lock = %q, want the commit %s", fixture.read(".stc/sources.lock"), commit)
+	}
+	if want := (outcome{stdout: "acme v2 at " + commit + ", cached\n"}); again != want {
+		test.Errorf("second fetch = %+v, want %+v", again, want)
+	}
+}
