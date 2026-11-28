@@ -275,3 +275,21 @@ func TestStc_Values_ScalarsAsWritten(test *testing.T) {
 		test.Errorf("out.txt = %q, want %q", got, want)
 	}
 }
+
+// each goes over a list field of a data, spec.ops, as over a data that is a list.
+func TestStc_Data_EachOverField(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	files := kindK("data:\n  spec:\n    file: spec.yaml\ninclude:\n  - kind: op\n    each: spec.ops\n    with:\n      name: '{{.item}}'\n", nil)
+	withKind(files, "op", nameParam, map[string]string{"ops/{{.name}}.txt.tmpl": "{{.name}}"})
+	fixture := newFixture(test, files)
+	fixture.write("spec.yaml", "ops: [create, delete]\n")
+
+	// Act
+	result := fixture.run("new", "k")
+
+	// Assert
+	if want := (outcome{stdout: "created ops/create.txt\ncreated ops/delete.txt\n"}); result != want {
+		test.Errorf("run = %+v, want %+v", result, want)
+	}
+}

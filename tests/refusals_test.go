@@ -196,7 +196,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "each not a list", files: oneTemplate(nameParam+"include:\n  - kind: k\n    each: name\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
-			want: `stc: ` + manifestK + `:5: each "name" is neither a list parameter nor a data of the kind: declare it with type: list`,
+			want: `stc: ` + manifestK + `:5: each "name" is neither a list parameter, a data, nor a field of a data such as spec.ops: declare a parameter with type: list, or a data`,
 		},
 		{
 			name: "with key invalid", files: oneTemplate("include:\n  - kind: k\n    with:\n      Name: a\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},

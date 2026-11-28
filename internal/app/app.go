@@ -107,7 +107,7 @@ commands:
 	msgChoiceInvalid       = "stc: %s: parameter %q: choice %q: %s"
 	msgDefaultInvalid      = "stc: %s: parameter %q: default: %s"
 	msgIncludeWithoutKind  = "stc: %s: include has no kind: add kind: <kind>"
-	msgEachNotList         = "stc: %s: each %q is neither a list parameter nor a data of the kind: declare it with type: list"
+	msgEachNotList         = "stc: %s: each %q is neither a list parameter, a data, nor a field of a data such as spec.ops: declare a parameter with type: list, or a data"
 	msgFieldParse          = "stc: %s: %s does not parse: %s"
 	msgAfterRunEmpty       = "stc: %s: after %d has no run: add run: [<command>, <argument>...]"
 	msgAfterTimeoutInvalid = "stc: %s: after %d: timeout %q is not a positive duration such as 5m"
@@ -458,10 +458,17 @@ func runList(args []string, stdout, stderr io.Writer) int {
 			kinds = append(kinds, loaded)
 		}
 	}
+	// The kinds that load are listed, and the refusals of the others follow on stderr; a source
+	// the run cannot use is told without failing the list.
+	printKinds(stdout, kinds, *asJSON)
+	for _, sourceName := range slices.Sorted(maps.Keys(current.sources)) {
+		if problem := current.sources[sourceName].problem; problem != "" {
+			printLines(stderr, []string{problem})
+		}
+	}
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
-	printKinds(stdout, kinds, *asJSON)
 	return exitSuccess
 }
 

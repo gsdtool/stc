@@ -455,9 +455,18 @@ func (loaded *kind) validate() []string {
 			refusals = append(refusals, fmt.Sprintf(msgIncludeWithoutKind, position))
 		}
 		if include.Each != "" {
-			spec, isParam := loaded.manifest.Params[include.Each]
-			_, isData := loaded.manifest.Data[include.Each]
-			if !(isParam && spec.paramType() == typeList) && !isData {
+			// A list parameter, a data, or a field of a data: spec.ops.
+			name, field, hasField := strings.Cut(include.Each, ".")
+			spec, isParam := loaded.manifest.Params[name]
+			_, isData := loaded.manifest.Data[name]
+			valid := false
+			switch {
+			case isData:
+				valid = !hasField || !slices.Contains(strings.Split(field, "."), "")
+			case isParam:
+				valid = spec.paramType() == typeList && !hasField
+			}
+			if !valid {
 				refusals = append(refusals, fmt.Sprintf(msgEachNotList, loaded.at("include", index, "each"), include.Each))
 			}
 		}

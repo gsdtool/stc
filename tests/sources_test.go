@@ -435,3 +435,19 @@ func TestStc_Sources_CheckWithOnlySourceKinds(test *testing.T) {
 		test.Errorf("check = %+v, want %+v", result, want)
 	}
 }
+
+// list tells a source that is not fetched, and lists the other kinds with exit 0.
+func TestStc_Sources_ListTellsSourceNotFetched(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	fixture := sourceFixture(test, repository, "v1")
+
+	// Act
+	result := fixture.run("list")
+
+	// Assert
+	want := outcome{stdout: "k\n" + builtinList, stderr: "stc: source \"acme\" is not fetched: run stc fetch\n"}
+	if result != want {
+		test.Errorf("list = %+v, want %+v", result, want)
+	}
+}

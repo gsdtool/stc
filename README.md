@@ -113,7 +113,8 @@ stc version | stc help
 - `-no-run` writes the files and skips the `after` commands, listing them.
 - `-json` prints the result, the plan or the refusals as one JSON document on stdout; after a
   failed `after` command it has `error`, the command that `failed` and those `not_run`.
-- `list` lists the kinds, the built-in `stc/` kinds last; `show` prints a kind's parameters, includes, the commands it runs and its
+- `list` lists the kinds, the built-in `stc/` kinds last. A kind that cannot be read is a refusal
+  after the list (exit 1), and a source that is not fetched is told on stderr; `show` prints a kind's parameters, includes, the commands it runs and its
   examples.
 - `check` checks every kind — `kind.yaml`, templates that parse, includes of kinds that exist, no
   cycles — and plans each example against the project as it is, writing nothing. An example with
@@ -211,7 +212,7 @@ Kinds applied with this one, after its own templates, in order.
 | `kind` | the included kind |
 | `at` | template: where it is applied, relative to where this kind is applied; `.` by default |
 | `with` | templates: the parameters the included kind gets; nothing else is passed down but `.project` |
-| `each` | a `list` parameter or a data that is a list: the include is applied once per item, with `{{.item}}` and `{{.index}}` (from 1) in `at`, `with` and `if` |
+| `each` | a `list` parameter, a data that is a list, or a list field of a data (`spec.ops`): the include is applied once per item, with `{{.item}}` and `{{.index}}` (from 1) in `at`, `with` and `if` |
 | `if` | template: the include is applied when it gives `true`, left out when `false` |
 
 The included kind checks its parameters as on the command line: its `params` are its contract,

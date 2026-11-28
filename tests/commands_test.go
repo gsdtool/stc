@@ -166,3 +166,21 @@ func TestStc_Schema_PrintsJSONSchema(test *testing.T) {
 		test.Errorf("schema zz = %+v", result)
 	}
 }
+
+// list lists the kinds that load and gives the refusals of the others after them, exit 1.
+func TestStc_List_BrokenKindListsTheOthers(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	files := kindK(nameParam, map[string]string{"a.txt.tmpl": "a"})
+	withKind(files, "bad", "params: [\n", map[string]string{"a.txt.tmpl": "a"})
+	fixture := newFixture(test, files)
+
+	// Act
+	result := fixture.run("list")
+
+	// Assert
+	want := outcome{stdout: "k\n" + builtinList, stderr: "stc: .stc/kinds/bad/kind.yaml:1: did not find expected node content\n", code: 1}
+	if result != want {
+		test.Errorf("list = %+v, want %+v", result, want)
+	}
+}

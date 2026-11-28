@@ -67,7 +67,7 @@ func (current *project) resolve(k *kind, given map[string]string, base, label, p
 		items := []any{nil}
 		if include.Each != "" {
 			var isList bool
-			if items, isList = listItems(resolved.data[include.Each]); !isList {
+			if items, isList = listItems(fieldOf(resolved.data, include.Each)); !isList {
 				refusals = append(refusals, resolved.refusal(msgEachNotListValue, number, include.Each))
 				continue
 			}
@@ -222,4 +222,19 @@ func templateData(values map[string]any, projectValues map[string]string) map[st
 	data := maps.Clone(values)
 	data["project"] = maps.Clone(projectValues)
 	return data
+}
+
+// fieldOf gives the value at a dotted path of data, such as spec.ops: the field ops of the data
+// spec; nil when a part of it is missing or not a mapping.
+func fieldOf(data map[string]any, dotted string) any {
+	parts := strings.Split(dotted, ".")
+	value := any(data)
+	for _, part := range parts {
+		mapping, isMapping := value.(map[string]any)
+		if !isMapping {
+			return nil
+		}
+		value = mapping[part]
+	}
+	return value
 }
