@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -194,6 +195,8 @@ func (current *planner) planCreate(planned *node, templatePath string) string {
 		}
 	}
 	switch _, err := current.project.disk.Lstat(filePath); {
+	case err == nil && len(planned.kind.paramOrder) == 0:
+		return fmt.Sprintf(msgFileExistsFixed, subject, filePath)
 	case err == nil:
 		return fmt.Sprintf(msgFileExists, subject, filePath)
 	case !errors.Is(err, fs.ErrNotExist):
@@ -352,7 +355,7 @@ func executeDelimited(subject, name, text string, data map[string]any, partials 
 	}
 	parsed, err := parseDelimited(name, text, partials, delims)
 	if err != nil {
-		return "", fmt.Sprintf(msgParse, subject, err.Error())
+		return "", parseProblem(subject, err, text)
 	}
 	var result strings.Builder
 	if err := parsed.Execute(&result, data); err != nil {
@@ -361,12 +364,37 @@ func executeDelimited(subject, name, text string, data map[string]any, partials 
 	return result.String(), ""
 }
 
-// executionProblem names what a failed template needed: a missing key, the parameter whose value
-// is not words, or else the error of text/template.
+// parseProblem gives the refusal of a template that does not parse, with a hint for a function
+// that does not exist: the delims for text with ${{ of its own, else the functions of stc.
+func parseProblem(subject string, err error, text string) string {
+	problem := fmt.Sprintf(msgParse, subject, err.Error())
+	if strings.Contains(err.Error(), "function ") && strings.HasSuffix(err.Error(), " not defined") {
+		if strings.Contains(text, "${{") {
+			return problem + hintDelims
+		}
+		return problem + hintFunctions
+	}
+	return problem
+}
+
+// fieldOfError is the field a failed template was at, as text/template tells it: <.info.name>.
+var fieldOfError = regexp.MustCompile(` at <(\.[^>]*)>: `)
+
+// executionProblem names what a failed template needed: a missing key, by its whole field when it
+// is inside a value (a data or the project values), the parameter whose value is not words, or
+// else the error of text/template.
 func executionProblem(subject string, err error, data map[string]any) string {
 	if _, quotedKey, found := strings.Cut(err.Error(), missingKeyText); found {
 		if key, unquoteErr := strconv.Unquote(quotedKey); unquoteErr == nil {
-			return fmt.Sprintf(msgUsesMissing, subject, key)
+			match := fieldOfError.FindStringSubmatch(err.Error())
+			if match == nil || !strings.HasSuffix(match[1], "."+key) || strings.Count(match[1], ".") < 2 {
+				return fmt.Sprintf(msgUsesMissing, subject, key)
+			}
+			field := match[1]
+			if field == ".project."+key {
+				return fmt.Sprintf(msgUsesMissingProject, subject, field, key)
+			}
+			return fmt.Sprintf(msgUsesMissingField, subject, field, strings.TrimSuffix(field, "."+key), key)
 		}
 	}
 

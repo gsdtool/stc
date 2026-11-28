@@ -66,6 +66,7 @@ commands:
 	msgAtOutside          = "stc: -at %q is outside the project %q"
 	msgSchemaUnknown      = "stc: no schema %q: write stc schema kind or stc schema config"
 	msgNoWorkingDirectory = "stc: the current directory cannot be read: %s"
+	msgSeeHelp            = "stc: stc help gives the commands and their flags"
 	msgProjectUnopenable  = "stc: the project %q cannot be opened: %s"
 	msgNoProject          = "stc: no .stc directory in %q or its parents: in the project root, start one with stc new stc/init"
 	msgValuesUnreadable   = "stc: -values %q cannot be read: %s"
@@ -84,6 +85,8 @@ commands:
 	msgConfigKeyInvalid    = "stc: %s: key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
 	msgNoKinds             = "stc: %s has no kinds: put a kind in %s/<kind>/kind.yaml, or start one with stc new stc/kind name=<kind>"
 	msgUnknownKind         = "stc: kind %q does not exist; kinds: %s"
+	msgUnknownSource       = "stc: kind %q is of the source %q, which .stc/config.yaml does not name: add it with stc new stc/source"
+	msgUnknownSourceKind   = "stc: the source %q has no kind %q; its kinds: %s"
 	msgKindWithoutManifest = "stc: kind %q has no kind.yaml: add %s"
 	msgSourceBuiltin       = "stc: %s: source %q is the name of the kinds built into stc: choose another name"
 	msgSourceNameInvalid   = "stc: %s: source %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
@@ -148,11 +151,16 @@ commands:
 	msgTemplateUnreadable   = "template %q cannot be read: %s"
 	msgParse                = "%s does not parse: %s"
 	msgUsesMissing          = "%s uses %q, which is neither a parameter of the kind nor a value of config.yaml"
+	msgUsesMissingProject   = "%s uses %q, which config.yaml has no value for: add it with stc new stc/value key=%s value=<value>"
+	msgUsesMissingField     = "%s uses %q, but %q has no %q"
+	hintFunctions           = "; the functions of stc are words, snake, Camel, camel, base and join, beside those of text/template"
+	hintDelims              = "; for text with ${{ of its own, set delims: [\"[[\", \"]]\"] in kind.yaml"
 	msgNotWordsIn           = "%s: value of %q is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
 	msgFailed               = "%s failed: %s"
 	msgPathOutside          = "%s gives path %q outside the place the kind is applied: a path must be relative, without .. and empty parts"
 	msgSamePath             = "%s gives the file %q, which %s gives too: fix the template paths"
 	msgFileExists           = "%s gives %q, which already exists: stc does not overwrite files; choose another value or remove the file yourself"
+	msgFileExistsFixed      = "%s gives %q, which already exists: stc does not overwrite files; remove the file yourself to make it anew"
 	msgPlannedRefused       = "stc: as this run would write it, %s"
 	msgPlannedOrphan        = "stc: %s gives %q in .stc/kinds/%s, which has no kind.yaml: start the kind with stc new stc/kind name=%s"
 	msgPathBackslash        = "%s gives path %q with \\, which Windows takes for a separator: write / between directories"
@@ -197,9 +205,9 @@ commands:
 	msgExampleRefusal   = "stc: %s example %d: %s"
 	msgExampleAtInvalid = "stc: at %q is outside the project: a path must be relative, without .. and empty parts"
 	msgNoExamples       = "stc: kind %q has no examples: add examples to %s so that stc check plans it"
-	msgChecked          = "checked %d kinds and %d examples"
-	msgCheckedExpected  = "checked %d kinds and %d examples, %d of them against .stc/expected"
-	msgWroteExpected    = "wrote the expected output of %d examples to .stc/expected"
+	msgChecked          = "checked %s and %s"
+	msgCheckedExpected  = "checked %s and %s, %d of them against .stc/expected"
+	msgWroteExpected    = "wrote the expected output of %s to .stc/expected"
 	msgExpectedExtra    = "gives %q, which %s does not have: if the change is meant, run stc check -update"
 	msgExpectedMissing  = "does not give %q, which %s has: if the change is meant, run stc check -update"
 	msgExpectedDiffers  = "gives %q other than %s: if the change is meant, run stc check -update"
@@ -279,11 +287,11 @@ func parseFlags(flags *flag.FlagSet, args []string, stdout, stderr io.Writer) ([
 	}
 	for {
 		if err := flags.Parse(args); err != nil {
-			usageOutput := stderr
 			if errors.Is(err, flag.ErrHelp) {
-				usageOutput = stdout
+				printLines(stdout, []string{msgUsage})
+			} else {
+				printLines(stderr, []string{msgSeeHelp}) // after the line of the flag package
 			}
-			printLines(usageOutput, []string{msgUsage})
 			return nil, fmt.Errorf("read flags: %w", err)
 		}
 		if flags.NArg() == 0 {
@@ -521,6 +529,14 @@ func printLines(output io.Writer, lines []string) {
 	for _, line := range lines {
 		_, _ = io.WriteString(output, line+"\n")
 	}
+}
+
+// count gives n with noun, in the plural unless n is 1.
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // quotedList gives paths quoted and joined by ", ".

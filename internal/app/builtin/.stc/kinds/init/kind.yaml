@@ -5,3 +5,4 @@ include:
   - kind: guide
 examples:
   - {}
+next: Start a kind with stc new stc/kind name=<kind>.

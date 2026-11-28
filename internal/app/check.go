@@ -110,13 +110,13 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			printLines(stderr, []string{fmt.Sprintf(msgExpectedFailed, err.Error())})
 			return exitWriteFailure
 		}
-		printLines(stdout, []string{fmt.Sprintf(msgChecked, len(kinds), examples), fmt.Sprintf(msgWroteExpected, examples)})
+		printLines(stdout, []string{fmt.Sprintf(msgChecked, count(len(kinds), "kind"), count(examples, "example")), fmt.Sprintf(msgWroteExpected, count(examples, "example"))})
 		return exitSuccess
 	}
 	if compared > 0 {
-		printLines(stdout, []string{fmt.Sprintf(msgCheckedExpected, len(kinds), examples, compared)})
+		printLines(stdout, []string{fmt.Sprintf(msgCheckedExpected, count(len(kinds), "kind"), count(examples, "example"), compared)})
 	} else {
-		printLines(stdout, []string{fmt.Sprintf(msgChecked, len(kinds), examples)})
+		printLines(stdout, []string{fmt.Sprintf(msgChecked, count(len(kinds), "kind"), count(examples, "example"))})
 	}
 	return exitSuccess
 }
@@ -140,7 +140,7 @@ func checkTemplates(checked *kind, partials map[string]string) []string {
 			_, err = parseTemplate(templatePath, strings.TrimSuffix(templatePath, templateSuffix), partials)
 		}
 		if err != nil {
-			refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgParse, checked.name, subject, err.Error()))
+			refusals = append(refusals, "stc: "+checked.name+": "+parseProblem(subject, err, string(source)))
 		}
 	}
 	return refusals

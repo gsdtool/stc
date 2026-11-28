@@ -191,8 +191,21 @@ func kindsDisplay() string {
 	return projectDirectory + "/" + kindsDirectory
 }
 
-// unknownKind gives the refusal line of a kind that is not in the project.
+// unknownKind gives the refusal line of a kind that is not in the project, or not in its source.
 func (current *project) unknownKind(name string) string {
+	if sourceName, kindName := splitKindName(name); sourceName != "" {
+		usable, known := current.sources[sourceName]
+		switch {
+		case !known:
+			return fmt.Sprintf(msgUnknownSource, name, sourceName)
+		case usable.problem == "":
+			kindNames := kindsIn(usable.files, kindsDisplay())
+			for index, kindName := range kindNames {
+				kindNames[index] = sourceName + sourceKindSep + kindName
+			}
+			return fmt.Sprintf(msgUnknownSourceKind, sourceName, kindName, strings.Join(kindNames, ", "))
+		}
+	}
 	names := current.kindNames()
 	if len(names) == 0 {
 		return fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())

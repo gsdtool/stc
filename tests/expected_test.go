@@ -38,7 +38,7 @@ func TestStc_Expected_UpdateThenCompare(test *testing.T) {
 	grown := fixture.run("check")
 
 	// Assert
-	want := outcome{stdout: "checked 1 kinds and 2 examples\nwrote the expected output of 2 examples to .stc/expected\n"}
+	want := outcome{stdout: "checked 1 kind and 2 examples\nwrote the expected output of 2 examples to .stc/expected\n"}
 	if updated != want {
 		test.Errorf("check -update = %+v, want %+v", updated, want)
 	}
@@ -55,7 +55,7 @@ func TestStc_Expected_UpdateThenCompare(test *testing.T) {
 	if fixture.read("list.txt") != "# items\n# stc:names\n- old\n" {
 		test.Errorf("list.txt = %q, want it as written", fixture.read("list.txt"))
 	}
-	wantChecked := outcome{stdout: "checked 1 kinds and 2 examples, 2 of them against .stc/expected\n"}
+	wantChecked := outcome{stdout: "checked 1 kind and 2 examples, 2 of them against .stc/expected\n"}
 	if checked != wantChecked {
 		test.Errorf("check = %+v, want %+v", checked, wantChecked)
 	}

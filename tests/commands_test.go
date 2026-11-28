@@ -94,7 +94,7 @@ func TestStc_Check_PlansExamples(test *testing.T) {
 
 	// Assert
 	want := outcome{
-		stdout: "checked 3 kinds and 1 examples\n",
+		stdout: "checked 3 kinds and 1 example\n",
 		stderr: `stc: kind "domain" has no examples: add examples to .stc/kinds/domain/kind.yaml so that stc check plans it` + "\n" +
 			`stc: kind "store" has no examples: add examples to .stc/kinds/store/kind.yaml so that stc check plans it` + "\n",
 	}

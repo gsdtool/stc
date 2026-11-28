@@ -26,6 +26,17 @@ stc new <kind> key=value ...
   the path of its file, itself a template: `internal/{{snake .name}}.go.tmpl`.
   `<file>@<anchor>.tmpl` inserts into `<file>` above its `stc:<anchor>` line.
 - `stc schema kind` and `stc schema config` give every field, as JSON Schema.
+- A template sees its parameters (`{{.name}}`), its data (`{{.schema.fields}}`) and the values of
+  config.yaml (`{{.project.module_path}}`). Functions: `words`, `snake`, `Camel`, `camel`, `base`,
+  `join`, beside those of text/template (`if`, `range`, `eq`, `printf`); `{{template "go/header" .}}`
+  runs a partial of `.stc/partials/`.
+- A path that gives nothing skips its file: `{{if .http}}http.go{{end}}.tmpl`.
+- For text with `{{` of its own (GitHub Actions, Helm), set `delims: ["[[", "]]"]` in kind.yaml:
+  the text of the templates then uses `[["[["]].name]]`; paths and kind.yaml fields keep `{{ }}`.
+- `params` have `type` (`string`, `words`, `list`, `bool`), `choices`, `pattern`, `default`.
+  `include` applies other kinds: `kind`, `at` (a directory), `each` (a list parameter or data, the
+  item is `{{.item}}`), `if`, `with` (their parameters). `data` reads JSON or YAML from a `file` or a
+  command's output (`run`); `after` runs commands once the files are written.
 - The built-in kinds write these files: `stc new stc/kind name=<kind>`, `stc/template`,
   `stc/insert`, `stc/partial`, `stc/value`, `stc/source`; `stc show stc/<kind>` for their
   parameters.

@@ -48,7 +48,7 @@ func TestStc_Builtin_KindStartsProject(test *testing.T) {
 	if got := fixture.read(".stc/kinds/handler/kind.yaml"); got != wantManifest {
 		test.Errorf("kind.yaml = %q, want %q", got, wantManifest)
 	}
-	if want := (outcome{stdout: "checked 1 kinds and 1 examples\n"}); checked != want {
+	if want := (outcome{stdout: "checked 1 kind and 1 example\n"}); checked != want {
 		test.Errorf("check = %+v, want %+v", checked, want)
 	}
 	if want := (outcome{stdout: "created notes/create_order.md\n"}); applied != want {
@@ -127,7 +127,7 @@ func TestStc_Builtin_InitWritesConfigAndGuide(test *testing.T) {
 	again := fixture.run("new", "stc/init")
 
 	// Assert
-	if !strings.HasPrefix(started.stdout, "created .stc/AGENTS.md\ncreated .stc/CLAUDE.md\ncreated .stc/config.yaml\n\nstc/init > stc/config:\n") || started.code != 0 {
+	if !strings.HasPrefix(started.stdout, "created .stc/AGENTS.md\ncreated .stc/CLAUDE.md\ncreated .stc/config.yaml\n\nstc/init:\n  Start a kind with stc new stc/kind name=<kind>.\n\nstc/init > stc/config:\n") || started.code != 0 {
 		test.Errorf("new stc/init = %+v, want the three files and the next texts", started)
 	}
 	if got := fixture.read(".stc/CLAUDE.md"); got != "@AGENTS.md\n" {

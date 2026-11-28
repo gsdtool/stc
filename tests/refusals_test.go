@@ -52,6 +52,14 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: argument "-x" is not key=value: write, for example, name=open_appeal`,
 		},
 		{
+			name: "kind of a source not named", files: simple, args: []string{"new", "acme/k"},
+			want: `stc: kind "acme/k" is of the source "acme", which .stc/config.yaml does not name: add it with stc new stc/source`,
+		},
+		{
+			name: "built-in kind that does not exist", files: simple, args: []string{"new", "stc/zz"},
+			want: `stc: the source "stc" has no kind "zz"; its kinds: stc/config, stc/guide, stc/init, stc/insert, stc/kind, stc/partial, stc/source, stc/template, stc/value`,
+		},
+		{
 			name: "kind named .", files: simple, args: []string{"new", "."},
 			want: `stc: kind "." does not exist; kinds: k`,
 		},
@@ -237,7 +245,20 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "template uses a project value without value", files: oneTemplate(nameParam, "a.txt.tmpl", "{{.project.org}}"), args: []string{"new", "k", "name=a"},
-			want: `stc: k: template "a.txt.tmpl" uses "org", which is neither a parameter of the kind nor a value of config.yaml`,
+			want: `stc: k: template "a.txt.tmpl" uses ".project.org", which config.yaml has no value for: add it with stc new stc/value key=org value=<value>`,
+		},
+		{
+			name: "template uses a field a data does not have", files: oneTemplate("data:\n  info: {file: d.json}\n", "a.txt.tmpl", "{{.info.nokey}}"), args: []string{"new", "k"},
+			setup: func(fixture fixture) { fixture.write("d.json", `{"a": 1}`) },
+			want:  `stc: k: template "a.txt.tmpl" uses ".info.nokey", but ".info" has no "nokey"`,
+		},
+		{
+			name: "template uses a function stc does not have", files: oneTemplate(nameParam, "a.txt.tmpl", "{{Snake .name}}"), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.txt.tmpl" does not parse: a.txt.tmpl:1: function "Snake" not defined; the functions of stc are words, snake, Camel, camel, base and join, beside those of text/template`,
+		},
+		{
+			name: "template with ${{ of its own", files: oneTemplate(nameParam, "a.yml.tmpl", "run: ${{ secrets.X }}"), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.yml.tmpl" does not parse: a.yml.tmpl:1: function "secrets" not defined; for text with ${{ of its own, set delims: ["[[", "]]"] in kind.yaml`,
 		},
 		{
 			name: "template does not parse", files: oneTemplate(nameParam, "a.txt.tmpl", "{{"), args: []string{"new", "k", "name=a"},
@@ -333,8 +354,8 @@ func TestStc_Run_WrongFlagOrNoCommand_PrintsUsage(test *testing.T) {
 		args   []string
 		prefix string
 	}{
-		{[]string{"new", "-zzz"}, "flag provided but not defined: -zzz\nusage: stc <command> [arguments]\n"},
-		{[]string{"new", "k", "-at"}, "flag needs an argument: -at\nusage: stc <command> [arguments]\n"},
+		{[]string{"new", "-zzz"}, "flag provided but not defined: -zzz\nstc: stc help gives the commands and their flags\n"},
+		{[]string{"new", "k", "-at"}, "flag needs an argument: -at\nstc: stc help gives the commands and their flags\n"},
 		{nil, "usage: stc <command> [arguments]\n"},
 	} {
 		result := fixture.run(check.args...)
