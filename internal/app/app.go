@@ -98,8 +98,8 @@ commands:
 	msgParamNameAt         = "stc: %s: parameter \"at\" is reserved: examples give where they are applied with it"
 	msgParamTypeUnknown    = "stc: %s: parameter %q has unknown type %q: use string, words, list or bool"
 	msgChoicesForType      = "stc: %s: parameter %q is a %s and cannot have choices"
-	msgPatternInvalid        = "stc: %s: pattern of parameter %q is not a regular expression: %s"
-	msgPatternForBool        = "stc: %s: parameter %q is bool, which takes no pattern"
+	msgPatternInvalid      = "stc: %s: pattern of parameter %q is not a regular expression: %s"
+	msgPatternForBool      = "stc: %s: parameter %q is bool, which takes no pattern"
 	msgChoiceInvalid       = "stc: %s: parameter %q: choice %q: %s"
 	msgDefaultInvalid      = "stc: %s: parameter %q: default: %s"
 	msgIncludeWithoutKind  = "stc: %s: include has no kind: add kind: <kind>"
@@ -120,7 +120,7 @@ commands:
 	problemNotBool   = "the value is not true or false"
 	problemBadList   = "the value has an empty item: write items separated by commas, for example a,b"
 	problemNotChoice = "the value is not one of %s"
-	problemNoMatch           = "does not match the pattern %s"
+	problemNoMatch   = "does not match the pattern %s"
 
 	// Lines of a node.
 	msgParamUndeclared      = "parameter %q is not declared; parameters: %s"
