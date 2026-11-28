@@ -117,7 +117,7 @@ func (current *planner) readTarget(subject, filePath string) (*plannedUpdate, st
 
 	original, err := disk.ReadFile(filePath)
 	if err != nil {
-		return nil, fmt.Sprintf(msgTargetUnreadable, subject, filePath, err.Error())
+		return nil, fmt.Sprintf(msgTargetUnreadable, subject, filePath, pathError(err))
 	}
 	return &plannedUpdate{path: filePath, original: original, content: original, mode: info.Mode().Perm()}, ""
 }
@@ -149,7 +149,8 @@ func insertAtMarker(content []byte, filePath, subject, anchor, text string) ([]b
 	markerLine := lines[markerLines[0]]
 	indentation := markerLine[:len(markerLine)-len(strings.TrimLeft(markerLine, " \t"))]
 	lineEnd := "\n"
-	if strings.HasSuffix(markerLine, "\r\n") {
+	// A marker on the last line, without a line end, takes the line end of the file.
+	if strings.HasSuffix(markerLine, "\r\n") || (!strings.HasSuffix(markerLine, "\n") && strings.Contains(string(content), "\r\n")) {
 		lineEnd = "\r\n"
 	}
 	block := textBlock(text, indentation, lineEnd)

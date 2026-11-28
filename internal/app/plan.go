@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"go/format"
+	"go/parser"
 	"go/scanner"
+	"go/token"
 	"io/fs"
 	"maps"
 	"os"
@@ -196,6 +198,10 @@ func (current *planner) planCreate(planned *node, templatePath string) string {
 
 	file := &plannedFile{path: filePath, content: []byte(content), origin: planned.chain + " " + subject}
 	if strings.HasSuffix(filePath, ".go") {
+		// go/format takes a list of declarations too; a Go file starts with its package clause.
+		if _, err := parser.ParseFile(token.NewFileSet(), "", file.content, parser.PackageClauseOnly); err != nil {
+			return fmt.Sprintf(msgInvalidGo, subject, filePath, firstError(err))
+		}
 		formatted, err := format.Source(file.content)
 		if err != nil {
 			return fmt.Sprintf(msgInvalidGo, subject, filePath, firstError(err))

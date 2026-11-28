@@ -277,7 +277,7 @@ func (current *project) loadKind(name string) (*kind, []string) {
 		return loaded, nil
 	}
 	sourceName, kindName := splitKindName(name)
-	if !filepath.IsLocal(kindName) || strings.ContainsAny(kindName, `/\`) {
+	if kindName == "." || strings.HasPrefix(name, sourceKindSep) || !filepath.IsLocal(kindName) || strings.ContainsAny(kindName, `/\`) {
 		return nil, []string{current.unknownKind(name)}
 	}
 	files, directory := current.files, kindsDisplay()+"/"+kindName

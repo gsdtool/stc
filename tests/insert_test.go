@@ -279,3 +279,22 @@ func TestStc_UpdateFails_UndoesRun(test *testing.T) {
 	}
 	fixture.assertUnchanged(before)
 }
+
+// A marker on the last line of a CRLF file, without a line end, gets the text in CRLF too.
+func TestStc_Insert_CRLFMarkerOnLastLine(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, kindK(nameParam, map[string]string{"list.txt@names.tmpl": "{{.name}}\n"}))
+	fixture.write("list.txt", "names:\r\n# stc:names")
+
+	// Act
+	result := fixture.run("new", "k", "name=a")
+
+	// Assert
+	if want := (outcome{stdout: "updated list.txt\n"}); result != want {
+		test.Errorf("run = %+v, want %+v", result, want)
+	}
+	if got, want := fixture.read("list.txt"), "names:\r\na\r\n# stc:names"; got != want {
+		test.Errorf("list.txt = %q, want %q", got, want)
+	}
+}

@@ -48,6 +48,18 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: no kind: write stc new <kind>; kinds: k`,
 		},
 		{
+			name: "argument after --", files: simple, args: []string{"new", "k", "--", "-x"},
+			want: `stc: argument "-x" is not key=value: write, for example, name=open_appeal`,
+		},
+		{
+			name: "kind named .", files: simple, args: []string{"new", "."},
+			want: `stc: kind "." does not exist; kinds: k`,
+		},
+		{
+			name: "kind with a leading /", files: simple, args: []string{"new", "/k"},
+			want: `stc: kind "/k" does not exist; kinds: k`,
+		},
+		{
 			name: "unknown kind", files: simple, args: []string{"new", "zz"},
 			want: `stc: kind "zz" does not exist; kinds: k`,
 		},
@@ -251,6 +263,10 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		{
 			name: "file exists", files: simple, setup: func(fixture fixture) { fixture.write("a.txt", "mine") }, args: []string{"new", "k", "name=a"},
 			want: `stc: k: template "a.txt.tmpl" gives "a.txt", which already exists: stc does not overwrite files; choose another value or remove the file yourself`,
+		},
+		{
+			name: "Go without a package clause", files: oneTemplate(nameParam, "a.go.tmpl", "// only a comment\n"), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.go.tmpl" gives invalid Go in "a.go": 1:19: expected 'package', found 'EOF'`,
 		},
 		{
 			name: "invalid Go with two errors", files: oneTemplate(nameParam, "a.go.tmpl", "package p\nfunc f() { ) }\nfunc g() { ) }\n"), args: []string{"new", "k", "name=a"},

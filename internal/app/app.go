@@ -271,7 +271,11 @@ type newCommand struct {
 func parseFlags(flags *flag.FlagSet, args []string, stdout, stderr io.Writer) ([]string, error) {
 	flags.SetOutput(stderr)
 	flags.Usage = func() {}
-	var positional []string
+	var positional, afterDashes []string
+	if index := slices.Index(args, "--"); index >= 0 {
+		// Everything after -- is an argument, as for any command line.
+		args, afterDashes = args[:index], args[index+1:]
+	}
 	for {
 		if err := flags.Parse(args); err != nil {
 			usageOutput := stderr
@@ -282,7 +286,7 @@ func parseFlags(flags *flag.FlagSet, args []string, stdout, stderr io.Writer) ([
 			return nil, fmt.Errorf("read flags: %w", err)
 		}
 		if flags.NArg() == 0 {
-			return positional, nil
+			return append(positional, afterDashes...), nil
 		}
 		positional = append(positional, flags.Arg(0))
 		args = flags.Args()[1:]

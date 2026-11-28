@@ -17,7 +17,7 @@ const kindSchema = `{
     "params": {
       "type": "object",
       "description": "The parameters of the kind, given as name=value on the command line or in with of an include.",
-      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$", "not": { "enum": ["project", "item", "index"] } },
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$", "not": { "enum": ["project", "item", "index", "at"] } },
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
