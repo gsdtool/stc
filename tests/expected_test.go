@@ -4,6 +4,8 @@ package stc_test
 // check compares the plan of each example with it.
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -107,4 +109,25 @@ func TestStc_Expected_UpdateRefusedWritesNothing(test *testing.T) {
 		test.Errorf("check -update = %+v, want the refusal of example 1", result)
 	}
 	fixture.assertUnchanged(before)
+}
+
+// A file where the directory of an example should be is told once, as what it is.
+func TestStc_Expected_FileForDirectoryRefused(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := expectedFixture(test)
+	fixture.run("check", "-update")
+	if err := os.RemoveAll(filepath.Join(fixture.root, ".stc/expected/k/1")); err != nil {
+		test.Fatal(err)
+	}
+	fixture.write(".stc/expected/k/1", "x")
+
+	// Act
+	result := fixture.run("check")
+
+	// Assert
+	want := outcome{stderr: "stc: .stc/expected/k/1 cannot be read: it is a file, not a directory\n", code: 1}
+	if result != want {
+		test.Errorf("check = %+v, want %+v", result, want)
+	}
 }

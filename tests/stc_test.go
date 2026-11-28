@@ -280,3 +280,20 @@ func TestStc_Version_PrintsVersionAndExitsZero(test *testing.T) {
 		}
 	}
 }
+
+// A partial named as a field of kind.yaml does not stand in for the field when the kind has none.
+func TestStc_New_PartialNamedNext_NotPrinted(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	files := kindK("description: d\n", map[string]string{"a.txt.tmpl": "a"})
+	files[".stc/partials/next.tmpl"] = templateFile("NOT A NEXT")
+	fixture := newFixture(test, files)
+
+	// Act
+	result := fixture.run("new", "k")
+
+	// Assert
+	if want := (outcome{stdout: "created a.txt\n"}); result != want {
+		test.Errorf("run = %+v, want %+v", result, want)
+	}
+}

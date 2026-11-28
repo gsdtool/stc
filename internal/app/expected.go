@@ -44,12 +44,17 @@ func expectedOutput(plan writePlan) map[string][]byte {
 	return output
 }
 
+// errExpectedNotDirectory is the problem of a file where the directory of an example should be.
+var errExpectedNotDirectory = errors.New("it is a file, not a directory")
+
 // readExpected reads the directory of an example; found is false when it has none.
 func readExpected(directory string) (output map[string][]byte, found bool, err error) {
 	if info, statErr := os.Stat(directory); errors.Is(statErr, fs.ErrNotExist) {
 		return nil, false, nil
-	} else if statErr != nil || !info.IsDir() {
-		return nil, true, fmt.Errorf("not a directory: %v", statErr)
+	} else if statErr != nil {
+		return nil, true, statErr
+	} else if !info.IsDir() {
+		return nil, true, errExpectedNotDirectory
 	}
 	output = map[string][]byte{}
 	err = filepath.WalkDir(directory, func(filePath string, entry fs.DirEntry, err error) error {
@@ -93,12 +98,40 @@ func compareExpected(prefix, display string, got, want map[string][]byte) []stri
 	return lines
 }
 
-// writeExpected replaces .stc/expected/ with the output of every example, by kind and number.
+// writeExpected replaces .stc/expected/ with the output of every example, by kind and number. It
+// writes a new directory beside it first, so a failure keeps the old one.
 func writeExpected(root string, outputs map[string][]map[string][]byte) error {
-	directory := filepath.Join(root, projectDirectory, expectedDirectory)
-	if err := os.RemoveAll(directory); err != nil {
-		return fmt.Errorf("remove %s: %w", expectedDirectory, err)
+	final := filepath.Join(root, projectDirectory, expectedDirectory)
+	directory, err := os.MkdirTemp(filepath.Dir(final), "."+expectedDirectory+"-new-")
+	if err != nil {
+		return fmt.Errorf("create %s: %w", expectedDirectory, err)
 	}
+	if err := fillExpected(directory, outputs); err != nil {
+		_ = os.RemoveAll(directory)
+		return err
+	}
+	if err := os.Chmod(directory, 0o755); err != nil {
+		_ = os.RemoveAll(directory)
+		return fmt.Errorf("create %s: %w", expectedDirectory, err)
+	}
+	old := directory + "-old"
+	if err := os.Rename(final, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		_ = os.RemoveAll(directory)
+		return fmt.Errorf("replace %s: %w", expectedDirectory, err)
+	}
+	if err := os.Rename(directory, final); err != nil {
+		_ = os.Rename(old, final)
+		_ = os.RemoveAll(directory)
+		return fmt.Errorf("replace %s: %w", expectedDirectory, err)
+	}
+	if err := os.RemoveAll(old); err != nil {
+		return fmt.Errorf("remove the old %s: %w", expectedDirectory, err)
+	}
+	return nil
+}
+
+// fillExpected writes the output of every example into directory, by kind and number.
+func fillExpected(directory string, outputs map[string][]map[string][]byte) error {
 	for kindName, examples := range outputs {
 		for index, output := range examples {
 			exampleDirectory := filepath.Join(directory, kindName, strconv.Itoa(index+1))
@@ -135,7 +168,8 @@ func staleExpected(root string, examples map[string]int) []string {
 		}
 		numbers, _ := os.ReadDir(filepath.Join(directory, kindEntry.Name()))
 		for _, numberEntry := range numbers {
-			if number, err := strconv.Atoi(numberEntry.Name()); err != nil || number < 1 || number > count || !numberEntry.IsDir() {
+			// A file of an example's number is told by readExpected.
+			if number, err := strconv.Atoi(numberEntry.Name()); err != nil || number < 1 || number > count {
 				lines = append(lines, fmt.Sprintf(msgExpectedStale, expectedDisplay(kindEntry.Name(), 0)+"/"+numberEntry.Name()))
 			}
 		}

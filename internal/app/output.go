@@ -74,8 +74,8 @@ func (report reporter) finish(root string, plan writePlan, noRun bool) int {
 		report.printFiles(created, updated)
 	}
 
-	ran, skipped := []string{}, []string{}
-	failure := ""
+	ran, skipped, notRun := []string{}, []string{}, []string{}
+	failure, failed := "", ""
 	for index, command := range plan.commands {
 		if noRun {
 			skipped = append(skipped, command.String())
@@ -88,7 +88,10 @@ func (report reporter) finish(root string, plan writePlan, noRun bool) int {
 			printLines(report.stdout, []string{fmt.Sprintf(msgRun, command)})
 		}
 		if err := runCommand(root, command, report.stderr); err != nil {
-			failure = failedCommand(command, err, plan.commands[index+1:])
+			failure, failed = failedCommand(command, err, plan.commands[index+1:]), command.String()
+			for _, other := range plan.commands[index+1:] {
+				notRun = append(notRun, other.String())
+			}
 			break
 		}
 		ran = append(ran, command.String())
@@ -107,7 +110,7 @@ func (report reporter) finish(root string, plan writePlan, noRun bool) int {
 			result["skipped"] = skipped
 		}
 		if failure != "" {
-			result["error"] = failure
+			result["error"], result["failed"], result["not_run"] = failure, failed, notRun
 		}
 		writeJSON(report.stdout, result)
 	} else {
@@ -412,8 +415,11 @@ func shellWord(value string) string {
 // order kind.yaml declares them.
 func exampleCommand(shown *kind, example map[string]string) string {
 	words := []string{"stc", "new", shown.name}
+	if at, given := example[exampleAtKey]; given {
+		words = append(words, "-at", shellWord(at))
+	}
 	order := append(slices.Clone(shown.paramOrder), slices.Sorted(maps.Keys(example))...)
-	seen := map[string]bool{}
+	seen := map[string]bool{exampleAtKey: true}
 	for _, key := range order {
 		if value, given := example[key]; given && !seen[key] {
 			seen[key] = true

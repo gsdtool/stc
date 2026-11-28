@@ -111,7 +111,8 @@ stc version | stc help
   three lines of context — so the exact text can be read before anything is written; with `-json`
   the diffs are under `"diff"`, by path. `-diff` without `-dry-run` is a refusal.
 - `-no-run` writes the files and skips the `after` commands, listing them.
-- `-json` prints the result, the plan or the refusals as one JSON document on stdout.
+- `-json` prints the result, the plan or the refusals as one JSON document on stdout; after a
+  failed `after` command it has `error`, the command that `failed` and those `not_run`.
 - `list` lists the kinds, the built-in `stc/` kinds last; `show` prints a kind's parameters, includes, the commands it runs and its
   examples.
 - `check` checks every kind — `kind.yaml`, templates that parse, includes of kinds that exist, no

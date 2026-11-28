@@ -57,6 +57,8 @@ examples:
     db: postgres
   - title: it's
     name: audit
+  - name: crm
+    at: internal/x
 `, map[string]string{"a.txt.tmpl": "a"}))
 
 	// Act
@@ -70,6 +72,7 @@ examples:
 		"  title  string, default 'a b'",
 		"", "includes:", `  k at x/{{.name}}, if {{eq .db "none"}}`,
 		"", "examples:", "  stc new k name=billing db=postgres", `  stc new k name=audit 'title=it'\''s'`,
+		"  stc new k -at internal/x name=crm",
 	}
 	if want := (outcome{stdout: strings.Join(wantLines, "\n") + "\n"}); result != want {
 		test.Errorf("show = %+v, want %+v", result, want)

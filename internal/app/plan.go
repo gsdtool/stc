@@ -336,6 +336,10 @@ func execute(subject, name, text string, data map[string]any, partials map[strin
 
 // executeDelimited is execute with the delimiters of kind.yaml, nil for {{ and }}.
 func executeDelimited(subject, name, text string, data map[string]any, partials map[string]string, delims []string) (string, string) {
+	if text == "" {
+		// text/template would run a partial of the same name for an empty text.
+		return "", ""
+	}
 	parsed, err := parseDelimited(name, text, partials, delims)
 	if err != nil {
 		return "", fmt.Sprintf(msgParse, subject, err.Error())

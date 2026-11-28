@@ -30,8 +30,10 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
+	// The kinds of a source are checked in its own repository, so a project with only those has
+	// nothing of its own to check.
 	names := current.localKindNames()
-	if len(names) == 0 {
+	if len(current.kindNames()) == 0 {
 		return refuse(stderr, []string{fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())})
 	}
 

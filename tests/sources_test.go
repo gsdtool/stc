@@ -415,3 +415,23 @@ func TestStc_Sources_AnnotatedTagLocksCommit(test *testing.T) {
 		test.Errorf("second fetch = %+v, want %+v", again, want)
 	}
 }
+
+// A project whose kinds all come from sources passes check: the kinds of a source are checked in
+// its own repository.
+func TestStc_Sources_CheckWithOnlySourceKinds(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	fixture := sourceFixture(test, repository, "v1")
+	if err := os.RemoveAll(filepath.Join(fixture.root, ".stc/kinds")); err != nil {
+		test.Fatal(err)
+	}
+	fixture.run("fetch")
+
+	// Act
+	result := fixture.run("check")
+
+	// Assert
+	if want := (outcome{stdout: "checked 0 kinds and 0 examples\n"}); result != want {
+		test.Errorf("check = %+v, want %+v", result, want)
+	}
+}

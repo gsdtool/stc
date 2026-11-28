@@ -3,6 +3,7 @@ package stc_test
 // Tests of phase 3: after commands run once each, in plan order, after a successful write.
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -138,5 +139,30 @@ func TestStc_After_Refusal(test *testing.T) {
 			}
 			fixture.assertUnchanged(before)
 		})
+	}
+}
+
+// -json of a failed after command names it and the commands not run, beside the files kept.
+func TestStc_After_FailureJSONNamesCommand(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, afterProject("  - run: "+helperRun("fail")+"\n  - run: [zz, '{{.name}}']\n"))
+
+	// Act
+	result := fixture.run("new", "a", "names=x", "-json")
+
+	// Assert
+	var got struct {
+		Created []string `json:"created"`
+		Ran     []string `json:"ran"`
+		Failed  string   `json:"failed"`
+		NotRun  []string `json:"not_run"`
+		Error   string   `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(result.stdout), &got); err != nil || result.code != 3 {
+		test.Fatalf("run = %+v (%v), want JSON and exit code 3", result, err)
+	}
+	if got.Failed != helperBinary+" fail" || len(got.NotRun) != 1 || got.NotRun[0] != "zz x" || len(got.Ran) != 1 || got.Error == "" || len(got.Created) == 0 {
+		test.Errorf("JSON = %+v, want the failed command, the one not run and the files", got)
 	}
 }
