@@ -1,0 +1,8 @@
+description: |-
+  .stc/AGENTS.md, how to work with stc in the project, and .stc/CLAUDE.md that imports it
+delims: ["[[", "]]"]
+examples:
+  - {}
+next: |-
+  For the guide to be read from the start, add a line to the AGENTS.md or CLAUDE.md of the
+  project root: This project uses stc: read .stc/AGENTS.md before you create files.

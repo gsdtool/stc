@@ -1,0 +1,35 @@
+# stc in this project
+
+This project keeps its standard parts as stc kinds, recipes in `.stc/kinds/`. When a kind makes
+what you need, apply it instead of writing the files by hand; `stc help` gives every command and
+flag of the stc you have.
+
+## Applying a kind
+
+```sh
+stc list -json                        # the kinds, with their descriptions
+stc show <kind> -json                 # parameters, includes, commands, examples
+stc new <kind> key=value ... -dry-run -diff   # what it would write, as a diff
+stc new <kind> key=value ...
+```
+
+- Paths are from the project root wherever stc runs; `-at <dir>` applies a kind elsewhere.
+- A refusal (exit 1) changes nothing on disk. Fix every line it prints, then run it again.
+- stc never overwrites a file, and inserts only above a line with the marker `stc:<anchor>`:
+  keep those lines when you edit a file.
+- Exit 2 is a failed write, undone; exit 3 a failed `after` command, with the files kept.
+- `-values <file>` gives the parameters as JSON or YAML; `-json` prints the result as data.
+
+## Changing kinds
+
+- A kind is `.stc/kinds/<kind>/kind.yaml` and its `*.tmpl` templates. The path of a template is
+  the path of its file, itself a template: `internal/{{snake .name}}.go.tmpl`.
+  `<file>@<anchor>.tmpl` inserts into `<file>` above its `stc:<anchor>` line.
+- `stc schema kind` and `stc schema config` give every field, as JSON Schema.
+- The built-in kinds write these files: `stc new stc/kind name=<kind>`, `stc/template`,
+  `stc/insert`, `stc/partial`, `stc/value`, `stc/source`; `stc show stc/<kind>` for their
+  parameters.
+- Give every kind `examples`. After a change run `stc check`; when the change of output is meant,
+  `stc check -update` writes `.stc/expected/` again. Commit `.stc/` with the change.
+- `.stc/sources.lock` is written by `stc fetch`: do not edit it. Read the commands of a source
+  kind with `stc show <source>/<kind>` before you set `trust: true` for its source.

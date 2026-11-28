@@ -65,8 +65,8 @@ stops the run before the next:
 Exit codes: `0` success, `1` refusal (disk unchanged — this invariant is why every check lives before
 the write), `2` failed write (undone), `3` failed `after` command (files kept).
 
-builtin.go embeds `internal/app/builtin/`, a source of its own named `stc` (`stc/kind`, `stc/config`,
-…) that writes `.stc/` itself; it works without `.stc/`, the working directory as the root. Kinds
+builtin.go embeds `internal/app/builtin/`, a source of its own named `stc` (`stc/init`, `stc/kind`,
+`stc/guide`, …) that writes `.stc/` itself; it works without `.stc/`, the working directory as the root. Kinds
 are read through `fs.FS` (`kind.files`), so the embedded source and directories on disk share the
 code.
 

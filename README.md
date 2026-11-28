@@ -45,6 +45,7 @@ go build -o <dir>/stc .     # or a binary where you want it
 Start one with the built-in kinds, in the project root:
 
 ```sh
+stc new stc/init
 stc new stc/kind name=handler file='internal/handlers/{{snake .name}}.go'
 ```
 
@@ -347,6 +348,8 @@ only at markers, and `-dry-run -diff` shows what they write.
 
 | Kind | Parameters | Writes |
 |---|---|---|
+| `stc/init` | none | `stc/config` and `stc/guide` |
+| `stc/guide` | none | `.stc/AGENTS.md`, how to work with stc in the project, and `.stc/CLAUDE.md`, which imports it with `@AGENTS.md` |
 | `stc/kind` | `name`, `file` (default `{{snake .name}}.txt`) | `.stc/kinds/<name>/kind.yaml` with a `name` parameter and an example, and the template `<file>.tmpl` |
 | `stc/template` | `kind`, `file` | `.stc/kinds/<kind>/<file>.tmpl`, one more file of the kind |
 | `stc/insert` | `kind`, `file`, `anchor` | `.stc/kinds/<kind>/<file>@<anchor>.tmpl`; the file needs a line with `stc:<anchor>` |
@@ -361,9 +364,14 @@ template holds only a comment to replace with its text. A `config.yaml` written 
 markers: add `# stc:values` under `values:` or `# stc:sources` under `sources:` for `stc/value` and
 `stc/source`. A source of `config.yaml` cannot be named `stc`.
 
+The guide tells how to apply and change the kinds: `stc list`, `stc show`, `-dry-run -diff`, what
+a refusal and the exit codes mean, markers, `stc check -update`, trust. It is read with the files
+of `.stc/`; for it to be read from the start, point to it from the `AGENTS.md` or `CLAUDE.md` of
+the project root.
+
 ```sh
 mkdir shop && cd shop
-stc new stc/config
+stc new stc/init
 stc new stc/value key=module_path value=example.com/shop
 stc new stc/kind name=module file='internal/{{snake .name}}/doc.go'
 # write the template: package {{snake .name}} // of {{.project.module_path}}

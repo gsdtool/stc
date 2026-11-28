@@ -8,6 +8,8 @@ import (
 
 // builtinList is what stc list prints of the built-in kinds, after the kinds of the project.
 const builtinList = `stc/config    the config.yaml of the project, with places for stc/value and stc/source
+stc/guide     .stc/AGENTS.md, how to work with stc in the project, and .stc/CLAUDE.md that imports it
+stc/init      starts stc in a project: stc/config and stc/guide
 stc/insert    a new insert template of a kind, which adds text above a stc:<anchor> line
 stc/kind      a new kind: its kind.yaml and its first template
 stc/partial   a new partial, a template every kind of the project can use
@@ -113,6 +115,32 @@ sources:
 	}
 }
 
+// stc/init starts a project with config.yaml and the guide, AGENTS.md and the CLAUDE.md that
+// imports it.
+func TestStc_Builtin_InitWritesConfigAndGuide(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, fstest.MapFS{})
+
+	// Act
+	started := fixture.run("new", "stc/init")
+	again := fixture.run("new", "stc/init")
+
+	// Assert
+	if !strings.HasPrefix(started.stdout, "created .stc/AGENTS.md\ncreated .stc/CLAUDE.md\ncreated .stc/config.yaml\n\nstc/init > stc/config:\n") || started.code != 0 {
+		test.Errorf("new stc/init = %+v, want the three files and the next texts", started)
+	}
+	if got := fixture.read(".stc/CLAUDE.md"); got != "@AGENTS.md\n" {
+		test.Errorf("CLAUDE.md = %q, want the import of AGENTS.md", got)
+	}
+	if got := fixture.read(".stc/AGENTS.md"); !strings.Contains(got, "stc new <kind> key=value ... -dry-run -diff") || !strings.Contains(got, "internal/{{snake .name}}.go.tmpl") {
+		test.Errorf("AGENTS.md = %q, want the guide with its templates kept", got)
+	}
+	if again.code != 1 || strings.Count(again.stderr, "already exists") != 3 {
+		test.Errorf("second new stc/init = %+v, want the three existing files refused", again)
+	}
+}
+
 // stc/template, stc/insert and stc/partial add templates to a kind and partials to the project, each
 // named as stc reads it.
 func TestStc_Builtin_TemplatesInsertsAndPartials(test *testing.T) {
@@ -164,7 +192,7 @@ func TestStc_Builtin_Refusals(test *testing.T) {
 	if want := (outcome{stdout: "no sources in .stc/config.yaml\n"}); fetched != want {
 		test.Errorf("fetch = %+v, want %+v", fetched, want)
 	}
-	if want := (outcome{stderr: "stc: no .stc directory in \"" + empty.resolvedRoot() + "\" or its parents: in the project root, start one with stc new stc/kind name=<kind>\n", code: 1}); show != want {
+	if want := (outcome{stderr: "stc: no .stc directory in \"" + empty.resolvedRoot() + "\" or its parents: in the project root, start one with stc new stc/init\n", code: 1}); show != want {
 		test.Errorf("show = %+v, want %+v", show, want)
 	}
 }

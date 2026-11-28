@@ -25,7 +25,7 @@ func TestStc_List_PrintsKinds(test *testing.T) {
 		test.Errorf("list = %+v, want %+v", text, want)
 	}
 	var kinds []struct{ Name, Description string }
-	if err := json.Unmarshal([]byte(data.stdout), &kinds); err != nil || len(kinds) != 10 || kinds[1].Name != "module" || kinds[3].Name != "stc/config" {
+	if err := json.Unmarshal([]byte(data.stdout), &kinds); err != nil || len(kinds) != 12 || kinds[1].Name != "module" || kinds[3].Name != "stc/config" {
 		test.Errorf("list -json = %+v (%v), want the three kinds and the built-in ones", data, err)
 	}
 }

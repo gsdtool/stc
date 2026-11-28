@@ -34,8 +34,8 @@ const (
 
 Applies the kinds of the project in .stc/kinds/: creates files and inserts text into existing
 files at stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
-The built-in kinds stc/kind, stc/config and the others write .stc/ itself: in a directory without
-one, stc new stc/kind name=<kind> starts a project.
+The built-in kinds stc/init, stc/kind and the others write .stc/ itself: in a directory without
+one, stc new stc/init starts a project.
 
 commands:
   new <kind> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
@@ -66,7 +66,7 @@ commands:
 	msgAtOutside          = "stc: -at %q is outside the project %q"
 	msgSchemaUnknown      = "stc: no schema %q: write stc schema kind or stc schema config"
 	msgNoWorkingDirectory = "stc: the current directory cannot be read: %s"
-	msgNoProject          = "stc: no .stc directory in %q or its parents: in the project root, start one with stc new stc/kind name=<kind>"
+	msgNoProject          = "stc: no .stc directory in %q or its parents: in the project root, start one with stc new stc/init"
 	msgValuesUnreadable   = "stc: -values %q cannot be read: %s"
 	msgValuesInvalid      = "stc: -values %q is not JSON or YAML: %s"
 	msgValuesNotMapping   = "stc: -values %q is not a mapping of parameters to values"

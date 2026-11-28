@@ -37,7 +37,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "no project", files: fstest.MapFS{}, args: []string{"new", "k"},
-			want: `stc: no .stc directory in "{root}" or its parents: in the project root, start one with stc new stc/kind name=<kind>`,
+			want: `stc: no .stc directory in "{root}" or its parents: in the project root, start one with stc new stc/init`,
 		},
 		{
 			name: "no kind", files: simple, args: []string{"new"},

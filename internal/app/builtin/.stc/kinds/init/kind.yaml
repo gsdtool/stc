@@ -1,0 +1,7 @@
+description: |-
+  starts stc in a project: stc/config and stc/guide
+include:
+  - kind: config
+  - kind: guide
+examples:
+  - {}
