@@ -48,6 +48,7 @@ var reservedKeys = []string{"project", "item", "index"}
 type project struct {
 	root     string             // directory on disk that holds .stc/
 	files    fs.FS              // the files under root
+	disk     *os.Root           // root, for the files a run reads and writes outside .stc/
 	missing  bool               // no .stc/ was found: root is the working directory, for built-in kinds
 	values   map[string]string  // values of config.yaml, {{.project.<key>}} in templates
 	partials map[string]string  // texts of .stc/partials/, by name: path without .tmpl
@@ -95,11 +96,15 @@ func openProjectOrNot(orNot bool) (*project, []string) {
 	current := &project{root: root, missing: root == "", values: map[string]string{}, sources: builtinSources(), kinds: map[string]*kind{}}
 	if current.missing {
 		current.root = workingDirectory
-		current.files = os.DirFS(workingDirectory)
+	}
+	if current.disk, err = os.OpenRoot(current.root); err != nil {
+		return nil, []string{fmt.Sprintf(msgProjectUnopenable, current.root, err.Error())}
+	}
+	current.files = os.DirFS(current.root)
+	if current.missing {
 		current.partials = map[string]string{}
 		return current, nil
 	}
-	current.files = os.DirFS(root)
 	partials, refusals := readPartials(current.files)
 	if len(refusals) > 0 {
 		return nil, refusals

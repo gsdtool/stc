@@ -87,9 +87,9 @@ func (current *project) loadDataFile(resolved *node, name, fileTemplate string) 
 	if !validOutputPath(filePath) {
 		return nil, fmt.Sprintf(msgDataFileOutside, name, filePath)
 	}
-	source, err := os.ReadFile(filepath.Join(current.root, filepath.FromSlash(filePath)))
+	source, err := current.disk.ReadFile(filePath)
 	if err != nil {
-		return nil, fmt.Sprintf(msgDataFileUnreadable, name, filePath, err.Error())
+		return nil, fmt.Sprintf(msgDataFileUnreadable, name, filePath, pathError(err))
 	}
 	value, err := decodeData(source)
 	if err != nil {

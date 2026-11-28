@@ -100,7 +100,7 @@ func TestStc_Data_Refusal_ChangesNothing(test *testing.T) {
 		{
 			name:     "file does not exist",
 			manifest: "data:\n  info:\n    file: none.json\n",
-			want:     `stc: k: data "info": file "none.json" cannot be read: open {root}/none.json: no such file or directory`,
+			want:     `stc: k: data "info": file "none.json" cannot be read: no such file or directory`,
 		},
 		{
 			name:     "file outside",

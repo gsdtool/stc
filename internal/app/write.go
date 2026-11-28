@@ -2,12 +2,13 @@ package app
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 )
 
@@ -29,27 +30,28 @@ type writeFailure struct {
 	leftovers []string
 }
 
-// writeFiles creates the missing directories of the planned files under outputDirectory, then the
-// files, then replaces the files the plan updates. On a failure it restores the updated files and
-// removes what this run created, newest first, and gives the failure.
-func writeFiles(outputDirectory string, plan writePlan) *writeFailure {
+// writeFiles creates the missing directories of the planned files in the project, then the files,
+// then replaces the files the plan updates. On a failure it restores the updated files and
+// removes what this run created, newest first, and gives the failure. Every path stays inside the
+// project: os.Root refuses one that a symbolic link leads out of.
+func writeFiles(disk *os.Root, plan writePlan) *writeFailure {
 	var created []string
 	var updated []plannedUpdate
-	failure := createAll(outputDirectory, plan.files, &created)
+	failure := createAll(disk, plan.files, &created)
 	if failure == nil {
-		failure = updateAll(outputDirectory, plan.updates, &updated)
+		failure = updateAll(disk, plan.updates, &updated)
 	}
 	if failure == nil {
 		return nil
 	}
 
 	for _, update := range slices.Backward(updated) {
-		if err := replaceFile(filepath.Join(outputDirectory, filepath.FromSlash(update.path)), update.original, update.mode); err != nil {
+		if err := replaceFile(disk, update.path, update.original, update.mode); err != nil {
 			failure.leftovers = append(failure.leftovers, update.path)
 		}
 	}
 	for _, createdPath := range slices.Backward(created) {
-		if err := os.Remove(filepath.Join(outputDirectory, filepath.FromSlash(createdPath))); err != nil {
+		if err := disk.Remove(createdPath); err != nil {
 			failure.leftovers = append(failure.leftovers, createdPath)
 		}
 	}
@@ -58,9 +60,9 @@ func writeFiles(outputDirectory string, plan writePlan) *writeFailure {
 
 // createAll creates the directories and files of the plan, adding each created path to created
 // before writing into it.
-func createAll(outputDirectory string, files []plannedFile, created *[]string) *writeFailure {
-	for _, directory := range missingDirectories(outputDirectory, files) {
-		if err := os.Mkdir(filepath.Join(outputDirectory, filepath.FromSlash(directory)), directoryPermission); err != nil {
+func createAll(disk *os.Root, files []plannedFile, created *[]string) *writeFailure {
+	for _, directory := range missingDirectories(disk, files) {
+		if err := disk.Mkdir(directory, directoryPermission); err != nil {
 			return &writeFailure{path: directory, err: err}
 		}
 		*created = append(*created, directory)
@@ -68,7 +70,7 @@ func createAll(outputDirectory string, files []plannedFile, created *[]string) *
 
 	for _, file := range files {
 		// O_EXCL keeps a file that appeared after the plan untouched.
-		output, err := os.OpenFile(filepath.Join(outputDirectory, filepath.FromSlash(file.path)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, filePermission)
+		output, err := disk.OpenFile(file.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, filePermission)
 		if err != nil {
 			return &writeFailure{path: file.path, err: err}
 		}
@@ -88,17 +90,16 @@ func createAll(outputDirectory string, files []plannedFile, created *[]string) *
 // updateAll replaces the content of each planned update, adding each replaced file to updated. A
 // file whose content is no longer the one planned is left untouched, so a change made by hand
 // while stc was running is never lost.
-func updateAll(outputDirectory string, updates []plannedUpdate, updated *[]plannedUpdate) *writeFailure {
+func updateAll(disk *os.Root, updates []plannedUpdate, updated *[]plannedUpdate) *writeFailure {
 	for _, update := range updates {
-		fullPath := filepath.Join(outputDirectory, filepath.FromSlash(update.path))
-		current, err := os.ReadFile(fullPath)
+		current, err := disk.ReadFile(update.path)
 		if err != nil {
 			return &writeFailure{path: update.path, err: err}
 		}
 		if !bytes.Equal(current, update.original) {
 			return &writeFailure{path: update.path, err: errChangedSincePlan}
 		}
-		if err := replaceFile(fullPath, update.content, update.mode); err != nil {
+		if err := replaceFile(disk, update.path, update.content, update.mode); err != nil {
 			return &writeFailure{path: update.path, err: err}
 		}
 		*updated = append(*updated, update)
@@ -106,10 +107,14 @@ func updateAll(outputDirectory string, updates []plannedUpdate, updated *[]plann
 	return nil
 }
 
-// replaceFile gives the file at fullPath content and mode at once: it writes a temporary file
-// beside it and renames it over the file, so a failure leaves either the old file or the new one.
-func replaceFile(fullPath string, content []byte, mode fs.FileMode) error {
-	temporary, err := os.CreateTemp(filepath.Dir(fullPath), "."+filepath.Base(fullPath)+".stc-*")
+// replaceFile gives the file at slash path filePath of disk content and mode at once: it writes a
+// temporary file beside it and renames it over the file, so a failure leaves either the old file
+// or the new one.
+func replaceFile(disk *os.Root, filePath string, content []byte, mode fs.FileMode) error {
+	suffix := make([]byte, 8)
+	_, _ = rand.Read(suffix) // never fails
+	temporaryPath := path.Join(path.Dir(filePath), "."+path.Base(filePath)+".stc-"+hex.EncodeToString(suffix))
+	temporary, err := disk.OpenFile(temporaryPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, filePermission)
 	if err != nil {
 		return fmt.Errorf("create temporary file: %w", err)
 	}
@@ -121,10 +126,10 @@ func replaceFile(fullPath string, content []byte, mode fs.FileMode) error {
 		err = closeErr
 	}
 	if err == nil {
-		err = os.Rename(temporary.Name(), fullPath)
+		err = disk.Rename(temporaryPath, filePath)
 	}
 	if err != nil {
-		_ = os.Remove(temporary.Name())
+		_ = disk.Remove(temporaryPath)
 		return fmt.Errorf("replace file: %w", err)
 	}
 	return nil
@@ -132,11 +137,11 @@ func replaceFile(fullPath string, content []byte, mode fs.FileMode) error {
 
 // missingDirectories gives the parent directories of files that do not exist yet, parents before
 // children.
-func missingDirectories(outputDirectory string, files []plannedFile) []string {
+func missingDirectories(disk *os.Root, files []plannedFile) []string {
 	var missing []string
 	for _, file := range files {
 		for directory := path.Dir(file.path); directory != "."; directory = path.Dir(directory) {
-			_, err := os.Lstat(filepath.Join(outputDirectory, filepath.FromSlash(directory)))
+			_, err := disk.Lstat(directory)
 			if err == nil || slices.Contains(missing, directory) {
 				break
 			}

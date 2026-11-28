@@ -66,6 +66,7 @@ commands:
 	msgAtOutside          = "stc: -at %q is outside the project %q"
 	msgSchemaUnknown      = "stc: no schema %q: write stc schema kind or stc schema config"
 	msgNoWorkingDirectory = "stc: the current directory cannot be read: %s"
+	msgProjectUnopenable  = "stc: the project %q cannot be opened: %s"
 	msgNoProject          = "stc: no .stc directory in %q or its parents: in the project root, start one with stc new stc/init"
 	msgValuesUnreadable   = "stc: -values %q cannot be read: %s"
 	msgValuesInvalid      = "stc: -values %q is not JSON or YAML: %s"
@@ -148,6 +149,10 @@ commands:
 	msgPathOutside          = "%s gives path %q outside the place the kind is applied: a path must be relative, without .. and empty parts"
 	msgSamePath             = "%s gives the file %q, which %s gives too: fix the template paths"
 	msgFileExists           = "%s gives %q, which already exists: stc does not overwrite files; choose another value or remove the file yourself"
+	msgPathUnusable         = "%s gives %q, which stc cannot create there: %s"
+	msgPathUnderFile        = "%s gives %q inside %q, which %s gives as a file: fix the template paths"
+	msgPathOverFile         = "%s gives the file %q, which %s needs as a directory: fix the template paths"
+	msgUntrustedPlace       = "%s writes %q, inside %s/: a kind of the source %q, which is not trusted, writes no files there"
 	msgInvalidGo            = "%s gives invalid Go in %q: %s"
 	msgTargetMissing        = "%s inserts into %q, which does not exist and is not created before it: create the file first or fix the template path"
 	msgTargetNotFile        = "%s inserts into %q, which is not a regular file"
@@ -179,6 +184,7 @@ commands:
 	problemSourceWithoutKinds = "the repository of %q has no .stc/kinds"
 	problemCommitMismatch     = "the repository gives commit %s for %s"
 	problemGit                = "git %s: %s"
+	problemIrregularFile      = "the repository has %q, a symbolic link or another file that is not regular: a source has only files and directories"
 
 	// check.
 	msgExampleRefusal   = "stc: %s example %d: %s"
@@ -330,7 +336,7 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 		report.printPlan(plan, *showDiff)
 		return exitSuccess
 	}
-	if failure := writeFiles(current.root, plan); failure != nil {
+	if failure := writeFiles(current.disk, plan); failure != nil {
 		report.failWrite(failure.String())
 		return exitWriteFailure
 	}

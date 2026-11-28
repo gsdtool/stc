@@ -139,8 +139,11 @@ func (current *project) readSources(specs map[string]sourceSpec) []string {
 			if info, err := os.Stat(usable.dir); err != nil || !info.IsDir() {
 				usable.problem = fmt.Sprintf(msgSourceNotFetched, name)
 				usable.dir = ""
+			} else if root, err := os.OpenRoot(usable.dir); err != nil {
+				usable.problem = fmt.Sprintf(msgSourceNotFetched, name)
 			} else {
-				usable.files = os.DirFS(usable.dir)
+				// A source reads no file outside its own directory, through a link or otherwise.
+				usable.files = root.FS()
 			}
 		}
 		current.sources[name] = usable
@@ -341,8 +344,7 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 	if err := encoder.Encode(written); err != nil {
 		return refuse(stderr, []string{fmt.Sprintf(msgFetchFailed, "", err.Error())})
 	}
-	lockPath := filepath.Join(current.root, projectDirectory, lockFile)
-	if err := replaceFile(lockPath, content.Bytes(), filePermission); err != nil {
+	if err := replaceFile(current.disk, projectDirectory+"/"+lockFile, content.Bytes(), filePermission); err != nil {
 		printLines(stderr, []string{fmt.Sprintf(msgWriteFailed, lockDisplay(), err.Error())})
 		return exitWriteFailure
 	}
@@ -418,6 +420,9 @@ func keepCheckout(temporary, place string) string {
 	if err := os.RemoveAll(filepath.Join(temporary, ".git")); err != nil {
 		return err.Error()
 	}
+	if problem := irregularFile(temporary); problem != "" {
+		return problem
+	}
 	if _, err := os.Stat(place); err == nil {
 		return ""
 	}
@@ -438,6 +443,31 @@ func keepCheckout(temporary, place string) string {
 			return ""
 		}
 		return err.Error()
+	}
+	return ""
+}
+
+// irregularFile gives the problem of the first file under directory that is neither a regular
+// file nor a directory, such as a symbolic link, which could lead a template to a file outside
+// the source; or "".
+func irregularFile(directory string) string {
+	var found string
+	err := filepath.WalkDir(directory, func(filePath string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.Type().IsRegular() && !entry.IsDir() {
+			relative, _ := filepath.Rel(directory, filePath)
+			found = filepath.ToSlash(relative)
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	switch {
+	case err != nil:
+		return err.Error()
+	case found != "":
+		return fmt.Sprintf(problemIrregularFile, found)
 	}
 	return ""
 }

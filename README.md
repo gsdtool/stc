@@ -20,7 +20,8 @@ stc is safe to run on code written by hand:
 
 - it never overwrites a file, and inserts only at a marker you put in the file;
 - it checks everything first, the whole tree of kinds, so a refused run changes nothing on disk;
-- a failed write undoes the changes of the run.
+- a failed write undoes the changes of the run;
+- it reads and writes only inside the project: a symbolic link that leads out of it is a refusal.
 
 stc knows nothing about the project that calls it: every path, name and kind comes from the
 project's `.stc/` directory and the command line.
@@ -401,7 +402,8 @@ stc new acme/module name=billing
 - `stc fetch` is the only command that uses the network. It resolves each `ref` — a tag, a branch
   or a commit — to a commit, keeps the files of the commit in the cache (`STC_CACHE`, or `stc` in
   the user cache directory), and writes the commits to `.stc/sources.lock`. Commit the lock: the
-  project then gets the same kinds everywhere.
+  project then gets the same kinds everywhere. A repository with a symbolic link is refused: a
+  source has only files and directories, and its templates read nothing outside it.
 - Once locked, a source stays at its commit, fetched again by that commit when the cache lacks it,
   even when its ref moves; `stc fetch -update` resolves every ref again.
 - Every other command uses the lock and the cache only. A source that is not fetched, or that
@@ -409,9 +411,9 @@ stc new acme/module name=billing
 - Inside a source, an include of a kind without `/` is a kind of the same source. The kinds of a
   source have the partials of the source, and `{{.project.<key>}}` the values of the project that
   uses them.
-- A source is not trusted by default: its kinds may create files and insert text, but a kind of it
-  with a `data` command (`run`) or an `after` command is refused, naming each command, before
-  anything runs. `stc show <source>/<kind>` lists the commands under `commands:`; once you have read
+- A source is not trusted by default: its kinds may create files and insert text, but not under
+  `.stc/` or `.git/`, and a kind of it with a `data` command (`run`) or an `after` command is
+  refused, naming each command, before anything runs. `stc show <source>/<kind>` lists the commands under `commands:`; once you have read
   them, add `trust: true` to the source, and its kinds run their commands as the project's own do.
   Trust goes with the lock: after `stc fetch -update`, read what changed.
 

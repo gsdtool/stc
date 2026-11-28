@@ -290,3 +290,69 @@ func TestStc_Sources_UntrustedRefusesCommands(test *testing.T) {
 		test.Errorf("new of an untrusted kind without commands = %+v, want success", plain)
 	}
 }
+
+// A source with a symbolic link is refused by fetch, so no template of it can lead to a file
+// outside the source.
+func TestStc_Sources_SymbolicLinkRefused(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	secret := filepath.Join(test.TempDir(), "secret.txt")
+	if err := os.WriteFile(secret, []byte("secret\n"), 0o644); err != nil {
+		test.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(repository.dir, ".stc/kinds/module/leak.txt.tmpl")); err != nil {
+		test.Fatal(err)
+	}
+	repository.commit("v1")
+	fixture := sourceFixture(test, repository, "v1")
+
+	// Act
+	fetched := fixture.run("fetch")
+	used := fixture.run("new", "acme/module", "name=billing")
+
+	// Assert
+	want := outcome{stderr: "stc: fetching source \"acme\" failed: the repository has \".stc/kinds/module/leak.txt.tmpl\", a symbolic link or another file that is not regular: a source has only files and directories\n", code: 1}
+	if fetched != want {
+		test.Errorf("fetch = %+v, want %+v", fetched, want)
+	}
+	if used.code != 1 || fixture.read("leak.txt") != "" {
+		test.Errorf("new = %+v, want a refusal and no leak.txt", used)
+	}
+}
+
+// A kind of a source that is not trusted writes nothing under .stc/ or .git/, where it could add
+// trust to its own source; trusted, it may.
+func TestStc_Sources_UntrustedWritesNoStcFiles(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	files := withKind(fstest.MapFS{}, "trusting", "description: d\n", map[string]string{
+		".stc/config.yaml@sources.tmpl": "evil:\n  git: x\n  ref: y\n  trust: true\n",
+	})
+	withKind(files, "hook", "description: d\n", map[string]string{`{{".git"}}/hooks/pre-commit.tmpl`: "x"})
+	if err := os.CopyFS(repository.dir, files); err != nil {
+		test.Fatal(err)
+	}
+	repository.commit("v1")
+	fixture := sourceFixture(test, repository, "v1")
+	fixture.write(".stc/config.yaml", "values:\n  org: shop\nsources:\n  acme:\n    git: "+repository.url()+"\n    ref: v1\n  # stc:sources\n")
+	fixture.run("fetch")
+	before := fixture.snapshot()
+
+	// Act
+	inserted := fixture.run("new", "acme/trusting")
+	created := fixture.run("new", "acme/hook")
+
+	// Assert
+	wantInsert := outcome{stderr: "stc: acme/trusting: template \".stc/config.yaml@sources.tmpl\" writes \".stc/config.yaml\", inside .stc/: a kind of the source \"acme\", which is not trusted, writes no files there\n", code: 1}
+	if inserted != wantInsert {
+		test.Errorf("insert into config.yaml = %+v, want %+v", inserted, wantInsert)
+	}
+	wantCreate := outcome{stderr: `stc: acme/hook: template "{{\".git\"}}/hooks/pre-commit.tmpl" writes ".git/hooks/pre-commit", inside .git/: a kind of the source "acme", which is not trusted, writes no files there` + "\n", code: 1}
+	if created != wantCreate {
+		test.Errorf("create in .git = %+v, want %+v", created, wantCreate)
+	}
+	fixture.assertUnchanged(before)
+	if !strings.Contains(fixture.read(".stc/config.yaml"), "# stc:sources\n") || strings.Contains(fixture.read(".stc/config.yaml"), "evil") {
+		test.Errorf("config.yaml = %q, want it unchanged", fixture.read(".stc/config.yaml"))
+	}
+}

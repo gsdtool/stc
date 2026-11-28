@@ -7,7 +7,6 @@ import (
 	"go/scanner"
 	"io/fs"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -55,7 +54,7 @@ type writePlan struct {
 // planner builds the plan of a node tree. Each template sees what the templates before it planned:
 // an insert may go into a file created earlier in the same run.
 type planner struct {
-	root     string // project root on disk
+	project  *project
 	files    map[string]*plannedFile
 	updates  map[string]*plannedUpdate
 	inserts  map[string]string
@@ -65,7 +64,7 @@ type planner struct {
 // buildPlan plans the tree under top against the project at root. With any refusal nothing is to
 // be written.
 func buildPlan(current *project, top *node) (writePlan, []string) {
-	planning := &planner{root: current.root, files: map[string]*plannedFile{}, updates: map[string]*plannedUpdate{}, inserts: map[string]string{}}
+	planning := &planner{project: current, files: map[string]*plannedFile{}, updates: map[string]*plannedUpdate{}, inserts: map[string]string{}}
 	return planning.plan(top)
 }
 
@@ -173,8 +172,24 @@ func (current *planner) planCreate(planned *node, templatePath string) string {
 	if other, taken := current.files[filePath]; taken {
 		return fmt.Sprintf(msgSamePath, subject, filePath, other.origin)
 	}
-	if _, err := os.Lstat(filepath.Join(current.root, filepath.FromSlash(filePath))); err == nil {
+	if refusal := current.checkPlace(planned, subject, filePath); refusal != "" {
+		return refusal
+	}
+	for directory := path.Dir(filePath); directory != "."; directory = path.Dir(directory) {
+		if other, taken := current.files[directory]; taken {
+			return fmt.Sprintf(msgPathUnderFile, subject, filePath, directory, other.origin)
+		}
+	}
+	for _, otherPath := range slices.Sorted(maps.Keys(current.files)) {
+		if strings.HasPrefix(otherPath, filePath+"/") {
+			return fmt.Sprintf(msgPathOverFile, subject, filePath, current.files[otherPath].origin)
+		}
+	}
+	switch _, err := current.project.disk.Lstat(filePath); {
+	case err == nil:
 		return fmt.Sprintf(msgFileExists, subject, filePath)
+	case !errors.Is(err, fs.ErrNotExist):
+		return fmt.Sprintf(msgPathUnusable, subject, filePath, pathError(err))
 	}
 
 	file := &plannedFile{path: filePath, content: []byte(content), origin: planned.chain + " " + subject}
@@ -188,6 +203,33 @@ func (current *planner) planCreate(planned *node, templatePath string) string {
 	current.files[filePath] = file
 	planned.creates = append(planned.creates, filePath)
 	return ""
+}
+
+// protectedDirectories are where a kind of a source that is not trusted writes no file: stc's own
+// files, where it could trust itself, and git's.
+var protectedDirectories = []string{projectDirectory, ".git"}
+
+// checkPlace gives the refusal of a kind of a source that is not trusted writing into a protected
+// directory, or "".
+func (current *planner) checkPlace(planned *node, subject, filePath string) string {
+	sourceName := planned.kind.source
+	if usable, known := current.project.sources[sourceName]; sourceName == "" || !known || usable.spec.Trust {
+		return ""
+	}
+	top, _, _ := strings.Cut(filePath, "/")
+	if slices.Contains(protectedDirectories, top) {
+		return fmt.Sprintf(msgUntrustedPlace, subject, filePath, top, sourceName)
+	}
+	return ""
+}
+
+// pathError gives the reason of a failed file operation without the operation and path that
+// os puts first, which the refusal already names.
+func pathError(err error) string {
+	if pathErr, isPathErr := errors.AsType[*fs.PathError](err); isPathErr {
+		return pathErr.Err.Error()
+	}
+	return err.Error()
 }
 
 // templateFunctions are the functions every template has.

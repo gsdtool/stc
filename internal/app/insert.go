@@ -7,9 +7,7 @@ import (
 	"go/format"
 	"io/fs"
 	"maps"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -54,6 +52,9 @@ func (current *planner) planInsert(planned *node, templatePath, target, anchor s
 		return refusal
 	}
 
+	if refusal := current.checkPlace(planned, subject, filePath); refusal != "" {
+		return refusal
+	}
 	created, isCreated := current.files[filePath]
 	update, isUpdated := current.updates[filePath]
 	var content []byte
@@ -103,18 +104,18 @@ func (current *planner) planInsert(planned *node, templatePath, target, anchor s
 
 // readTarget reads the existing regular file an insert template names.
 func (current *planner) readTarget(subject, filePath string) (*plannedUpdate, string) {
-	fullPath := filepath.Join(current.root, filepath.FromSlash(filePath))
-	info, err := os.Lstat(fullPath)
+	disk := current.project.disk
+	info, err := disk.Lstat(filePath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, fmt.Sprintf(msgTargetMissing, subject, filePath)
 	case err != nil:
-		return nil, fmt.Sprintf(msgTargetUnreadable, subject, filePath, err.Error())
+		return nil, fmt.Sprintf(msgTargetUnreadable, subject, filePath, pathError(err))
 	case !info.Mode().IsRegular():
 		return nil, fmt.Sprintf(msgTargetNotFile, subject, filePath)
 	}
 
-	original, err := os.ReadFile(fullPath)
+	original, err := disk.ReadFile(filePath)
 	if err != nil {
 		return nil, fmt.Sprintf(msgTargetUnreadable, subject, filePath, err.Error())
 	}
