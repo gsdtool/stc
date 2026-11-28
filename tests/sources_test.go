@@ -329,6 +329,7 @@ func TestStc_Sources_UntrustedWritesNoStcFiles(test *testing.T) {
 		".stc/config.yaml@sources.tmpl": "evil:\n  git: x\n  ref: y\n  trust: true\n",
 	})
 	withKind(files, "hook", "description: d\n", map[string]string{`{{".git"}}/hooks/pre-commit.tmpl`: "x"})
+	withKind(files, "upper", "description: d\n", map[string]string{`{{".STC."}}/config.yaml@sources.tmpl`: "x: y\n"})
 	if err := os.CopyFS(repository.dir, files); err != nil {
 		test.Fatal(err)
 	}
@@ -341,6 +342,7 @@ func TestStc_Sources_UntrustedWritesNoStcFiles(test *testing.T) {
 	// Act
 	inserted := fixture.run("new", "acme/trusting")
 	created := fixture.run("new", "acme/hook")
+	upper := fixture.run("new", "acme/upper")
 
 	// Assert
 	wantInsert := outcome{stderr: "stc: acme/trusting: template \".stc/config.yaml@sources.tmpl\" writes \".stc/config.yaml\", inside .stc/: a kind of the source \"acme\", which is not trusted, writes no files there\n", code: 1}
@@ -350,6 +352,9 @@ func TestStc_Sources_UntrustedWritesNoStcFiles(test *testing.T) {
 	wantCreate := outcome{stderr: `stc: acme/hook: template "{{\".git\"}}/hooks/pre-commit.tmpl" writes ".git/hooks/pre-commit", inside .git/: a kind of the source "acme", which is not trusted, writes no files there` + "\n", code: 1}
 	if created != wantCreate {
 		test.Errorf("create in .git = %+v, want %+v", created, wantCreate)
+	}
+	if upper.code != 1 || !strings.Contains(upper.stderr, "inside .stc/: a kind of the source") {
+		test.Errorf("insert into .STC./config.yaml = %+v, want the refusal of .stc/", upper)
 	}
 	fixture.assertUnchanged(before)
 	if !strings.Contains(fixture.read(".stc/config.yaml"), "# stc:sources\n") || strings.Contains(fixture.read(".stc/config.yaml"), "evil") {

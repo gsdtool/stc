@@ -7,6 +7,7 @@ import (
 	"go/scanner"
 	"io/fs"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -217,10 +218,24 @@ func (current *planner) checkPlace(planned *node, subject, filePath string) stri
 		return ""
 	}
 	top, _, _ := strings.Cut(filePath, "/")
-	if slices.Contains(protectedDirectories, top) {
-		return fmt.Sprintf(msgUntrustedPlace, subject, filePath, top, sourceName)
+	for _, protected := range protectedDirectories {
+		if current.sameDirectory(top, protected) {
+			return fmt.Sprintf(msgUntrustedPlace, subject, filePath, protected, sourceName)
+		}
 	}
 	return ""
+}
+
+// sameDirectory says the first element of a path names the protected directory: the same name
+// as a case-insensitive file system or Windows sees it, or the same directory on disk, which
+// also catches a short name or a link.
+func (current *planner) sameDirectory(top, protected string) bool {
+	if strings.EqualFold(strings.TrimRight(top, ". "), protected) {
+		return true
+	}
+	topInfo, topErr := current.project.disk.Stat(top)
+	protectedInfo, protectedErr := current.project.disk.Stat(protected)
+	return topErr == nil && protectedErr == nil && os.SameFile(topInfo, protectedInfo)
 }
 
 // pathError gives the reason of a failed file operation without the operation and path that
