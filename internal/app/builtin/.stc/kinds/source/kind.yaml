@@ -3,10 +3,13 @@ delims: ["[[", "]]"]
 params:
   name:
     help: the name of the source, the first part of the names of its kinds
+    pattern: "[a-z][a-z0-9_]*"
   git:
     help: the URL of the repository
+    pattern: "[^-].*"
   ref:
     help: a tag, a branch or a commit
+    pattern: "[^-].*"
   trust:
     help: let its kinds run their data and after commands; read them first with stc show
     type: bool

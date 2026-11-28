@@ -118,19 +118,27 @@ func openProjectOrNot(orNot bool) (*project, []string) {
 	if err != nil {
 		return nil, []string{fmt.Sprintf(msgFileUnreadable, displayPath, err.Error())}
 	}
+	config, refusals := checkConfig(displayPath, source)
+	if len(refusals) > 0 {
+		return nil, refusals
+	}
+	maps.Copy(current.values, config.Values)
+	return current, current.readSources(config.Sources)
+}
+
+// checkConfig decodes config.yaml at displayPath and gives the refusals of its values and sources.
+func checkConfig(displayPath string, source []byte) (configDocument, []string) {
 	var config configDocument
 	if refusal := decodeStrict(displayPath, source, &config); refusal != "" {
-		return nil, []string{refusal}
+		return config, []string{refusal}
 	}
-
+	var refusals []string
 	for _, key := range slices.Sorted(maps.Keys(config.Values)) {
 		if !keyPattern.MatchString(key) {
 			refusals = append(refusals, fmt.Sprintf(msgConfigKeyInvalid, displayPath, key))
-			continue
 		}
-		current.values[key] = config.Values[key]
 	}
-	return current, append(refusals, current.readSources(config.Sources)...)
+	return config, append(refusals, checkSources(displayPath, config.Sources)...)
 }
 
 // readPartials reads the templates of .stc/partials/ of files by name, and refuses one that does
@@ -223,7 +231,20 @@ type paramSpec struct {
 	Help    string   `yaml:"help"`
 	Type    string   `yaml:"type"`
 	Choices []string `yaml:"choices"`
+	Pattern string   `yaml:"pattern"` // a regular expression the whole value, or each item, matches
 	Default *string  `yaml:"default"`
+}
+
+// compiledPattern gives the pattern of the parameter as a regular expression of the whole value,
+// nil when it has none.
+func (spec paramSpec) compiledPattern() (*regexp.Regexp, error) {
+	if spec.Pattern == "" {
+		return nil, nil
+	}
+	if _, err := regexp.Compile(spec.Pattern); err != nil {
+		return nil, fmt.Errorf("compile pattern: %w", err)
+	}
+	return regexp.MustCompile(`^(?:` + spec.Pattern + `)$`), nil
 }
 
 // dataSpec is one data of kind.yaml: values read from a command's output or from a file.
@@ -283,8 +304,17 @@ func (current *project) loadKind(name string) (*kind, []string) {
 	}
 
 	loaded := &kind{name: name, source: sourceName, partials: partials, files: files, directory: directory, displayPath: displayPath}
-	if refusal := decodeStrict(displayPath, source, &loaded.manifest); refusal != "" {
-		return nil, []string{refusal}
+	if refusals := loaded.parse(source); len(refusals) > 0 {
+		return nil, refusals
+	}
+	current.kinds[name] = loaded
+	return loaded, nil
+}
+
+// parse decodes kind.yaml from source into the kind and validates it.
+func (loaded *kind) parse(source []byte) []string {
+	if refusal := decodeStrict(loaded.displayPath, source, &loaded.manifest); refusal != "" {
+		return []string{refusal}
 	}
 	var document yaml.Node
 	if err := yaml.Unmarshal(source, &document); err == nil && len(document.Content) > 0 {
@@ -292,11 +322,7 @@ func (current *project) loadKind(name string) (*kind, []string) {
 	}
 	loaded.paramOrder = loaded.keysInOrder("params", slices.Sorted(maps.Keys(loaded.manifest.Params)))
 	loaded.dataOrder = loaded.keysInOrder("data", slices.Sorted(maps.Keys(loaded.manifest.Data)))
-	if refusals := loaded.validate(); len(refusals) > 0 {
-		return nil, refusals
-	}
-	current.kinds[name] = loaded
-	return loaded, nil
+	return loaded.validate()
 }
 
 // keysInOrder gives the keys of the mapping at field of kind.yaml in the order they are written,
@@ -381,6 +407,14 @@ func (loaded *kind) validate() []string {
 		paramType := spec.paramType()
 		if !slices.Contains([]string{typeString, typeWords, typeList, typeBool}, paramType) {
 			refusals = append(refusals, fmt.Sprintf(msgParamTypeUnknown, loaded.at("params", name, "type"), name, spec.Type))
+			continue
+		}
+		if _, err := spec.compiledPattern(); err != nil {
+			refusals = append(refusals, fmt.Sprintf(msgPatternInvalid, loaded.at("params", name, "pattern"), name, strings.TrimPrefix(errors.Unwrap(err).Error(), "error parsing regexp: ")))
+			continue
+		}
+		if spec.Pattern != "" && paramType == typeBool {
+			refusals = append(refusals, fmt.Sprintf(msgPatternForBool, loaded.at("params", name, "pattern"), name))
 			continue
 		}
 		if len(spec.Choices) > 0 && (paramType == typeList || paramType == typeBool) {
@@ -491,6 +525,17 @@ func checkValue(spec paramSpec, value string, isDefault bool) string {
 	}
 	if len(spec.Choices) > 0 && !slices.Contains(spec.Choices, value) {
 		return fmt.Sprintf(problemNotChoice, strings.Join(spec.Choices, ", "))
+	}
+	if pattern, err := spec.compiledPattern(); err == nil && pattern != nil {
+		items := []string{value}
+		if spec.paramType() == typeList {
+			items, _ = splitList(value)
+		}
+		for _, item := range items {
+			if !pattern.MatchString(item) {
+				return fmt.Sprintf(problemNoMatch, spec.Pattern)
+			}
+		}
 	}
 	return ""
 }

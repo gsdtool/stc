@@ -2,7 +2,8 @@ description: a new value of config.yaml, which every template sees as {{.project
 delims: ["[[", "]]"]
 params:
   key:
-    help: the name of the value
+    help: the name of the value, a lowercase Latin letter followed by lowercase letters, digits and _
+    pattern: "[a-z][a-z0-9_]*"
   value:
     help: the value
 examples:

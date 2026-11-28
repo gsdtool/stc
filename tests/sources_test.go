@@ -361,3 +361,33 @@ func TestStc_Sources_UntrustedWritesNoStcFiles(test *testing.T) {
 		test.Errorf("config.yaml = %q, want it unchanged", fixture.read(".stc/config.yaml"))
 	}
 }
+
+// A lock stc cannot read stops only the use of the sources, and stc fetch -update writes it again.
+func TestStc_Sources_BrokenLockRepairedByFetchUpdate(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	commit := repository.git("rev-parse", "HEAD")
+	fixture := sourceFixture(test, repository, "v1")
+	fixture.write(".stc/sources.lock", "sources:\n  acme:\n    git: x\n    ref: v1\n    commit: deadbeef\n")
+
+	// Act
+	local := fixture.run("new", "k", "name=a")
+	used := fixture.run("new", "acme/module", "name=billing")
+	plain := fixture.run("fetch")
+	updated := fixture.run("fetch", "-update")
+	after := fixture.run("new", "acme/module", "name=billing")
+
+	// Assert
+	if local.code != 0 {
+		test.Errorf("new of a kind of the project = %+v, want success", local)
+	}
+	if used.code != 1 || !strings.Contains(used.stderr, "sources.lock") || used.stderr != plain.stderr || plain.code != 1 {
+		test.Errorf("new of the source = %+v, fetch = %+v, want the same refusal of the lock", used, plain)
+	}
+	if want := (outcome{stdout: "fetched acme v1 at " + commit + "\n"}); updated != want {
+		test.Errorf("fetch -update = %+v, want %+v", updated, want)
+	}
+	if after.code != 0 {
+		test.Errorf("new after the repair = %+v, want success", after)
+	}
+}

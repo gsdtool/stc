@@ -196,3 +196,66 @@ func TestStc_Builtin_Refusals(test *testing.T) {
 		test.Errorf("show = %+v, want %+v", show, want)
 	}
 }
+
+// The built-in kinds refuse what would leave .stc/ in a state stc refuses: a value or source that
+// config.yaml cannot have, a template of a kind without kind.yaml, an anchor or path stc cannot use.
+func TestStc_Builtin_RefusesBrokenStcFiles(test *testing.T) {
+	test.Parallel()
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "value twice", args: []string{"stc/value", "key=owner", "value=B"},
+			want: `stc: as this run would write it, .stc/config.yaml: line 6: mapping key "owner" already defined at line 5`,
+		},
+		{
+			name: "value key invalid", args: []string{"stc/value", "key=Owner", "value=B"},
+			want: `stc: stc/value: parameter "key": does not match the pattern [a-z][a-z0-9_]*`,
+		},
+		{
+			name: "source named stc", args: []string{"stc/source", "name=stc", "git=x", "ref=y"},
+			want: `stc: as this run would write it, .stc/config.yaml: source "stc" is the name of the kinds built into stc: choose another name`,
+		},
+		{
+			name: "source git as an option", args: []string{"stc/source", "name=e", "git=--upload-pack=x", "ref=y"},
+			want: `stc: stc/source: parameter "git": does not match the pattern [^-].*`,
+		},
+		{
+			name: "template of no kind", args: []string{"stc/template", "kind=nokind", "file=x.txt"},
+			want: `stc: stc/template template ".stc/kinds/{{snake .kind}}/{{.file}}.tmpl.tmpl" gives ".stc/kinds/nokind/x.txt.tmpl" in .stc/kinds/nokind, which has no kind.yaml: start the kind with stc new stc/kind name=nokind`,
+		},
+		{
+			name: "anchor invalid", args: []string{"stc/insert", "kind=k", "file=a.go", "anchor=9bad"},
+			want: `stc: stc/insert: parameter "anchor": does not match the pattern [A-Za-z][A-Za-z0-9_-]*`,
+		},
+		{
+			name: "partial outside partials", args: []string{"stc/partial", "name=../evil"},
+			want: `stc: stc/partial: parameter "name": does not match the pattern [^/.][^/]*(/[^/.][^/]*)*`,
+		},
+	}
+	for _, testCase := range cases {
+		test.Run(testCase.name, func(test *testing.T) {
+			test.Parallel()
+			// Arrange
+			fixture := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+			fixture.run("new", "stc/config")
+			fixture.run("new", "stc/value", "key=owner", "value=A")
+			config := fixture.read(".stc/config.yaml")
+			before := fixture.snapshot()
+
+			// Act
+			result := fixture.run(append([]string{"new"}, testCase.args...)...)
+
+			// Assert
+			if want := (outcome{stderr: testCase.want + "\n", code: 1}); result != want {
+				test.Errorf("run = %+v, want %+v", result, want)
+			}
+			fixture.assertUnchanged(before)
+			if got := fixture.read(".stc/config.yaml"); got != config {
+				test.Errorf("config.yaml = %q, want it unchanged", got)
+			}
+		})
+	}
+}

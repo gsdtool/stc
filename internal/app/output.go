@@ -281,6 +281,7 @@ type paramJSON struct {
 	Help     string   `json:"help,omitempty"`
 	Type     string   `json:"type"`
 	Choices  []string `json:"choices,omitempty"`
+	Pattern  string   `json:"pattern,omitempty"`
 	Default  *string  `json:"default,omitempty"`
 	Required bool     `json:"required"`
 }
@@ -291,7 +292,7 @@ func printKind(stdout io.Writer, shown *kind, asJSON bool) {
 	for _, name := range shown.paramOrder {
 		spec := shown.manifest.Params[name]
 		params = append(params, paramJSON{
-			Name: name, Help: spec.Help, Type: spec.paramType(), Choices: spec.Choices,
+			Name: name, Help: spec.Help, Type: spec.paramType(), Choices: spec.Choices, Pattern: spec.Pattern,
 			Default: spec.Default, Required: spec.Default == nil,
 		})
 	}
@@ -386,6 +387,9 @@ func paramSummary(param paramJSON) string {
 	summary := param.Type
 	if len(param.Choices) > 0 {
 		summary += ": " + strings.Join(param.Choices, " | ")
+	}
+	if param.Pattern != "" {
+		summary += " matching " + shellWord(param.Pattern)
 	}
 	if param.Default == nil {
 		return summary + ", required"

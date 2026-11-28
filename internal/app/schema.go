@@ -33,6 +33,10 @@ const kindSchema = `{
             "items": { "type": "string" },
             "description": "The allowed values of a string or words parameter."
           },
+          "pattern": {
+            "type": "string",
+            "description": "A regular expression (Go RE2) that the whole value matches, or each item of a list; not for bool."
+          },
           "default": {
             "type": "string",
             "description": "The value when the parameter is not given; a parameter without a default is required."

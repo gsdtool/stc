@@ -20,6 +20,8 @@ stc is safe to run on code written by hand:
 
 - it never overwrites a file, and inserts only at a marker you put in the file;
 - it checks everything first, the whole tree of kinds, so a refused run changes nothing on disk;
+- a run that writes `.stc/` itself — `config.yaml`, a `kind.yaml`, a template — is refused when stc
+  would then refuse what it wrote, so no run leaves the project in a state that stops the next;
 - a failed write undoes the changes of the run;
 - it reads and writes only inside the project: a symbolic link that leads out of it is a refusal.
 
@@ -168,6 +170,7 @@ Unknown fields are refusals, with the file and line.
 | `help` | one line shown by `stc show` |
 | `type` | `string` (default): any text without control characters; `words`: words of Latin letters and digits, as for `snake` and `Camel`; `list`: comma-separated items, trimmed and not empty, a list in templates (`{{range .domains}}`); `bool`: `true` or `false`, a boolean in templates |
 | `choices` | the allowed values of a `string` or `words` parameter |
+| `pattern` | a regular expression ([RE2](https://github.com/google/re2/wiki/Syntax)) the whole value matches, or each item of a `list`; not for `bool`. A value that does not match is a refusal that names the pattern, not the value |
 | `default` | the value when the parameter is not given; a parameter without a default is required |
 
 `project`, `item`, `index` and `at` are not parameter names: templates and examples use them.
@@ -405,7 +408,8 @@ stc new acme/module name=billing
   project then gets the same kinds everywhere. A repository with a symbolic link is refused: a
   source has only files and directories, and its templates read nothing outside it.
 - Once locked, a source stays at its commit, fetched again by that commit when the cache lacks it,
-  even when its ref moves; `stc fetch -update` resolves every ref again.
+  even when its ref moves; `stc fetch -update` resolves every ref again. A lock stc cannot read
+  is a refusal of the kinds of the sources only, and `stc fetch -update` writes it anew.
 - Every other command uses the lock and the cache only. A source that is not fetched, or that
   changed in `config.yaml` since the fetch, is a refusal that says to run `stc fetch`.
 - Inside a source, an include of a kind without `/` is a kind of the same source. The kinds of a

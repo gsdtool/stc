@@ -8,6 +8,7 @@ params:
     type: words
   file:
     help: where the first template puts its file, itself a template of the kind's parameters
+    pattern: "[^/].*"
     default: "{{snake .name}}.txt"
 examples:
   - name: handler

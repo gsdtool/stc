@@ -123,6 +123,26 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: ` + manifestK + `:2: parameter "at" is reserved: examples give where they are applied with it`,
 		},
 		{
+			name: "pattern invalid", files: oneTemplate("params:\n  name: {pattern: '('}\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: "stc: .stc/kinds/k/kind.yaml:2: pattern of parameter \"name\" is not a regular expression: missing closing ): `(`",
+		},
+		{
+			name: "pattern of a bool", files: oneTemplate("params:\n  name: {type: bool, pattern: x}\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: .stc/kinds/k/kind.yaml:2: parameter "name" is bool, which takes no pattern`,
+		},
+		{
+			name: "value does not match the pattern", files: oneTemplate("params:\n  name: {pattern: '[a-z]+'}\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "name=a1"},
+			want: `stc: k: parameter "name": does not match the pattern [a-z]+`,
+		},
+		{
+			name: "list item does not match the pattern", files: oneTemplate("params:\n  name: {type: list, pattern: '[a-z]+'}\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "name=a,B"},
+			want: `stc: k: parameter "name": does not match the pattern [a-z]+`,
+		},
+		{
+			name: "path with ..", files: oneTemplate(nameParam, "{{.name}}.txt.tmpl", "a"), args: []string{"new", "k", "name=a/../b"},
+			want: `stc: k: template "{{.name}}.txt.tmpl" gives path "a/../b.txt" outside the place the kind is applied: a path must be relative, without .. and empty parts`,
+		},
+		{
 			name: "parameter type unknown", files: oneTemplate("params:\n  name:\n    type: int\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:3: parameter "name" has unknown type "int": use string, words, list or bool`,
 		},

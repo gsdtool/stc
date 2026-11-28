@@ -98,6 +98,8 @@ commands:
 	msgParamNameAt         = "stc: %s: parameter \"at\" is reserved: examples give where they are applied with it"
 	msgParamTypeUnknown    = "stc: %s: parameter %q has unknown type %q: use string, words, list or bool"
 	msgChoicesForType      = "stc: %s: parameter %q is a %s and cannot have choices"
+	msgPatternInvalid        = "stc: %s: pattern of parameter %q is not a regular expression: %s"
+	msgPatternForBool        = "stc: %s: parameter %q is bool, which takes no pattern"
 	msgChoiceInvalid       = "stc: %s: parameter %q: choice %q: %s"
 	msgDefaultInvalid      = "stc: %s: parameter %q: default: %s"
 	msgIncludeWithoutKind  = "stc: %s: include has no kind: add kind: <kind>"
@@ -118,6 +120,7 @@ commands:
 	problemNotBool   = "the value is not true or false"
 	problemBadList   = "the value has an empty item: write items separated by commas, for example a,b"
 	problemNotChoice = "the value is not one of %s"
+	problemNoMatch           = "does not match the pattern %s"
 
 	// Lines of a node.
 	msgParamUndeclared      = "parameter %q is not declared; parameters: %s"
@@ -149,6 +152,8 @@ commands:
 	msgPathOutside          = "%s gives path %q outside the place the kind is applied: a path must be relative, without .. and empty parts"
 	msgSamePath             = "%s gives the file %q, which %s gives too: fix the template paths"
 	msgFileExists           = "%s gives %q, which already exists: stc does not overwrite files; choose another value or remove the file yourself"
+	msgPlannedRefused       = "stc: as this run would write it, %s"
+	msgPlannedOrphan        = "stc: %s gives %q in .stc/kinds/%s, which has no kind.yaml: start the kind with stc new stc/kind name=%s"
 	msgPathUnusable         = "%s gives %q, which stc cannot create there: %s"
 	msgPathUnderFile        = "%s gives %q inside %q, which %s gives as a file: fix the template paths"
 	msgPathOverFile         = "%s gives the file %q, which %s needs as a directory: fix the template paths"

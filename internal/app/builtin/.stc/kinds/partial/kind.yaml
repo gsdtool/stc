@@ -3,6 +3,7 @@ delims: ["[[", "]]"]
 params:
   name:
     help: the name of the partial, a slash path such as go/header
+    pattern: "[^/.][^/]*(/[^/.][^/]*)*"
 examples:
   - name: go/header
 next: |-

@@ -6,8 +6,10 @@ params:
     type: words
   file:
     help: the file the text goes into, itself a template of the kind's parameters
+    pattern: "[^/].*"
   anchor:
     help: "the marker the text goes above: a line of the file with stc:<anchor>"
+    pattern: "[A-Za-z][A-Za-z0-9_-]*"
 examples:
   - kind: handler
     file: internal/handlers/routes.go

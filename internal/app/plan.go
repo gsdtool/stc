@@ -72,6 +72,7 @@ func buildPlan(current *project, top *node) (writePlan, []string) {
 // plan plans the tree under top.
 func (current *planner) plan(top *node) (writePlan, []string) {
 	current.planNode(top)
+	current.refusals = append(current.refusals, current.checkStcFiles()...)
 
 	plan := writePlan{top: top, inserts: current.inserts}
 	for _, filePath := range slices.Sorted(maps.Keys(current.files)) {
@@ -206,6 +207,46 @@ func (current *planner) planCreate(planned *node, templatePath string) string {
 	return ""
 }
 
+// checkStcFiles gives the refusals of the files of .stc/ the plan creates or updates that stc would
+// then refuse to read: a config.yaml or kind.yaml it refuses, and a template of a kind without a
+// kind.yaml. A run never leaves the project in a state that stops the next one.
+func (current *planner) checkStcFiles() []string {
+	contents := map[string][]byte{}
+	origins := map[string]string{}
+	for filePath, file := range current.files {
+		contents[filePath], origins[filePath] = file.content, file.origin
+	}
+	for filePath, update := range current.updates {
+		contents[filePath] = update.content
+	}
+	configPath := projectDirectory + "/" + configFile
+	kindsPrefix := kindsDisplay() + "/"
+	var refusals []string
+	for _, filePath := range slices.Sorted(maps.Keys(contents)) {
+		var problems []string
+		switch kindName, rest, inKinds := strings.Cut(strings.TrimPrefix(filePath, kindsPrefix), "/"); {
+		case filePath == configPath:
+			_, problems = checkConfig(configPath, contents[filePath])
+		case !strings.HasPrefix(filePath, kindsPrefix) || !inKinds:
+		case rest == manifestFile:
+			checked := &kind{name: kindName, displayPath: filePath}
+			problems = checked.parse(contents[filePath])
+		case origins[filePath] != "":
+			manifestPath := kindsPrefix + kindName + "/" + manifestFile
+			if _, planned := contents[manifestPath]; planned {
+				break
+			}
+			if _, err := fs.Stat(current.project.files, manifestPath); err != nil {
+				refusals = append(refusals, fmt.Sprintf(msgPlannedOrphan, origins[filePath], filePath, kindName, kindName))
+			}
+		}
+		for _, problem := range problems {
+			refusals = append(refusals, fmt.Sprintf(msgPlannedRefused, strings.TrimPrefix(problem, "stc: ")))
+		}
+	}
+	return refusals
+}
+
 // protectedDirectories are where a kind of a source that is not trusted writes no file: stc's own
 // files, where it could trust itself, and git's.
 var protectedDirectories = []string{projectDirectory, ".git"}
@@ -328,8 +369,9 @@ func executionProblem(subject string, err error, data map[string]any) string {
 // validOutputPath says outputPath is a relative slash path that stays under where the kind is
 // applied, without empty elements, in UTF-8 and without control characters.
 func validOutputPath(outputPath string) bool {
-	return utf8.ValidString(outputPath) && !hasControl(outputPath) &&
-		!slices.Contains(strings.Split(outputPath, "/"), "") && filepath.IsLocal(filepath.FromSlash(outputPath))
+	parts := strings.Split(outputPath, "/")
+	return utf8.ValidString(outputPath) && !hasControl(outputPath) && !slices.Contains(parts, "") &&
+		!slices.Contains(parts, "..") && filepath.IsLocal(filepath.FromSlash(outputPath))
 }
 
 // hasControl says text has a character from U+0000 to U+001F or U+007F.

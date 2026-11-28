@@ -94,39 +94,40 @@ func commitDir(cache, git, commit string) string {
 	return filepath.Join(cache, "sources", hex.EncodeToString(sum[:8]), commit)
 }
 
-// readSources checks the sources of config.yaml against sources.lock and the cache, and gives each
-// as a run can use it: a source not fetched, or changed since, has the problem that says so.
-func (current *project) readSources(specs map[string]sourceSpec) []string {
-	if len(specs) == 0 {
-		return nil
-	}
+// checkSources gives the refusals of the sources of config.yaml at displayPath, each on its own.
+func checkSources(displayPath string, specs map[string]sourceSpec) []string {
 	var refusals []string
 	for _, name := range slices.Sorted(maps.Keys(specs)) {
 		spec := specs[name]
 		switch {
 		case name == builtinSource:
-			refusals = append(refusals, fmt.Sprintf(msgSourceBuiltin, projectDirectory+"/"+configFile, name))
+			refusals = append(refusals, fmt.Sprintf(msgSourceBuiltin, displayPath, name))
 		case !keyPattern.MatchString(name):
-			refusals = append(refusals, fmt.Sprintf(msgSourceNameInvalid, projectDirectory+"/"+configFile, name))
+			refusals = append(refusals, fmt.Sprintf(msgSourceNameInvalid, displayPath, name))
 		case spec.Git == "" || spec.Ref == "":
-			refusals = append(refusals, fmt.Sprintf(msgSourceIncomplete, projectDirectory+"/"+configFile, name))
+			refusals = append(refusals, fmt.Sprintf(msgSourceIncomplete, displayPath, name))
 		case strings.HasPrefix(spec.Git, "-") || strings.HasPrefix(spec.Ref, "-") || hasControl(spec.Git+spec.Ref):
-			refusals = append(refusals, fmt.Sprintf(msgSourceDash, projectDirectory+"/"+configFile, name))
+			refusals = append(refusals, fmt.Sprintf(msgSourceDash, displayPath, name))
 		}
 	}
-	if len(refusals) > 0 {
-		return refusals
-	}
+	return refusals
+}
 
-	lock, refusal := current.readLock()
-	if refusal != "" {
-		return []string{refusal}
+// readSources checks the sources of config.yaml against sources.lock and the cache, and gives each
+// as a run can use it: a source not fetched, or changed since, or with a lock that cannot be read,
+// has the problem that says so. The sources themselves are checked by checkConfig.
+func (current *project) readSources(specs map[string]sourceSpec) []string {
+	if len(specs) == 0 {
+		return nil
 	}
+	lock, lockProblem := current.readLock()
 	cache, cacheErr := cacheRoot()
 	for name, spec := range specs {
 		usable := &source{name: name, spec: spec}
 		locked, isLocked := lock.Sources[name]
 		switch {
+		case lockProblem != "":
+			usable.problem = lockProblem
 		case !isLocked:
 			usable.problem = fmt.Sprintf(msgSourceNotFetched, name)
 		case locked.Git != spec.Git || locked.Ref != spec.Ref:
@@ -298,9 +299,13 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return refuse(stderr, []string{fmt.Sprintf(msgFetchFailed, "", err.Error())})
 	}
-	lock, refusal := current.readLock()
-	if refusal != "" {
-		return refuse(stderr, []string{refusal})
+	// -update resolves every ref again, so it needs nothing of the lock, which may be broken.
+	lock := lockDocument{Sources: map[string]lockedSource{}}
+	if !*update {
+		var refusal string
+		if lock, refusal = current.readLock(); refusal != "" {
+			return refuse(stderr, []string{refusal})
+		}
 	}
 
 	written := lockDocument{Sources: map[string]lockedSource{}}
