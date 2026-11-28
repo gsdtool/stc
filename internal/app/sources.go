@@ -64,7 +64,6 @@ type lockDocument struct {
 type source struct {
 	name     string
 	spec     sourceSpec
-	commit   string            // from the lock, "" when not fetched
 	dir      string            // the files of the commit in the cache, "" when not there
 	files    fs.FS             // the files of dir, or of stc for the built-in source
 	problem  string            // why it cannot be used, "" when it can
@@ -135,7 +134,6 @@ func (current *project) readSources(specs map[string]sourceSpec) []string {
 		case cacheErr != nil:
 			usable.problem = fmt.Sprintf(msgSourceNotFetched, name)
 		default:
-			usable.commit = locked.Commit
 			usable.dir = commitDir(cache, spec.Git, locked.Commit)
 			if info, err := os.Stat(usable.dir); err != nil || !info.IsDir() {
 				usable.problem = fmt.Sprintf(msgSourceNotFetched, name)

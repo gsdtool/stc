@@ -159,6 +159,10 @@ func (current *planner) readTemplate(planned *node, templatePath, pathTemplate s
 	if relative == "" || strings.HasSuffix(relative, "/") {
 		return "", "", true, ""
 	}
+	if strings.Contains(relative, `\`) {
+		// A separator on Windows only: the same kind would give other files there.
+		return "", "", false, fmt.Sprintf(msgPathBackslash, subject, relative)
+	}
 	if !validOutputPath(relative) {
 		return "", "", false, fmt.Sprintf(msgPathOutside, subject, relative)
 	}

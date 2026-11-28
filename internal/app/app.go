@@ -155,6 +155,7 @@ commands:
 	msgFileExists           = "%s gives %q, which already exists: stc does not overwrite files; choose another value or remove the file yourself"
 	msgPlannedRefused       = "stc: as this run would write it, %s"
 	msgPlannedOrphan        = "stc: %s gives %q in .stc/kinds/%s, which has no kind.yaml: start the kind with stc new stc/kind name=%s"
+	msgPathBackslash        = "%s gives path %q with \\, which Windows takes for a separator: write / between directories"
 	msgPathUnusable         = "%s gives %q, which stc cannot create there: %s"
 	msgPathUnderFile        = "%s gives %q inside %q, which %s gives as a file: fix the template paths"
 	msgPathOverFile         = "%s gives the file %q, which %s needs as a directory: fix the template paths"

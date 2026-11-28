@@ -159,6 +159,10 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: k: parameter "name": does not match the pattern [a-z]+`,
 		},
 		{
+			name: "path with a backslash", files: oneTemplate(nameParam, "{{.name}}.txt.tmpl", "a"), args: []string{"new", "k", `name=a\b`},
+			want: `stc: k: template "{{.name}}.txt.tmpl" gives path "a\\b.txt" with \, which Windows takes for a separator: write / between directories`,
+		},
+		{
 			name: "path with ..", files: oneTemplate(nameParam, "{{.name}}.txt.tmpl", "a"), args: []string{"new", "k", "name=a/../b"},
 			want: `stc: k: template "{{.name}}.txt.tmpl" gives path "a/../b.txt" outside the place the kind is applied: a path must be relative, without .. and empty parts`,
 		},
