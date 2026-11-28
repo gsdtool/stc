@@ -156,7 +156,7 @@ func TestStc_Sources_LockPinsCommit(test *testing.T) {
 	if want := (outcome{stdout: "fetched acme v1 at " + first + "\n"}); refetched != want {
 		test.Errorf("fetch with an empty cache = %+v, want %+v", refetched, want)
 	}
-	if want := (outcome{stdout: "fetched acme v1 at " + second + "\n"}); updated != want {
+	if want := (outcome{stdout: "fetched acme v1 at " + second + ", was " + first + "\n"}); updated != want {
 		test.Errorf("fetch -update = %+v, want %+v", updated, want)
 	}
 	if want := (outcome{stderr: "stc: source \"acme\" changed in config.yaml since stc fetch: run stc fetch\n", code: 1}); changed != want {
@@ -449,5 +449,39 @@ func TestStc_Sources_ListTellsSourceNotFetched(test *testing.T) {
 	want := outcome{stdout: "k\n" + builtinList, stderr: "stc: source \"acme\" is not fetched: run stc fetch\n"}
 	if result != want {
 		test.Errorf("list = %+v, want %+v", result, want)
+	}
+}
+
+// fetch -update tells the commit a source had; for a trusted source it lists the commands that
+// are new at the new commit, which trust now covers.
+func TestStc_Sources_UpdateTellsNewCommandsOfTrusted(test *testing.T) {
+	// Arrange
+	repository := newSourceRepository(test)
+	files := withKind(fstest.MapFS{}, "tool", "after:\n  - run: "+helperRun("print", "done")+"\n", map[string]string{"tool.txt.tmpl": "x"})
+	if err := os.CopyFS(repository.dir, files); err != nil {
+		test.Fatal(err)
+	}
+	old := repository.commit("v1")
+	fixture := sourceFixture(test, repository, "v1")
+	fixture.write(".stc/config.yaml", "values:\n  org: shop\nsources:\n  acme:\n    git: "+repository.url()+"\n    ref: v1\n    trust: true\n")
+	fixture.run("fetch")
+	changed := withKind(fstest.MapFS{}, "tool", "after:\n  - run: "+helperRun("print", "done")+"\n  - run: "+helperRun("print", "more")+"\n", map[string]string{"tool.txt.tmpl": "x"})
+	if err := os.CopyFS(repository.dir, changed); err != nil && !os.IsExist(err) {
+		test.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repository.dir, ".stc/kinds/tool/kind.yaml"), changed[".stc/kinds/tool/kind.yaml"].Data, 0o644); err != nil {
+		test.Fatal(err)
+	}
+	current := repository.commit("v1")
+
+	// Act
+	result := fixture.run("fetch", "-update")
+
+	// Assert
+	want := outcome{stdout: "fetched acme v1 at " + current + ", was " + old + "\n" +
+		"acme is trusted: its kinds run these commands, new since the last commit; read them first\n" +
+		"  acme/tool: after: " + helperBinary + " print more\n"}
+	if result != want {
+		test.Errorf("fetch -update = %+v, want %+v", result, want)
 	}
 }

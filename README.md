@@ -421,7 +421,8 @@ stc new acme/module name=billing
   `.stc/` or `.git/`, and a kind of it with a `data` command (`run`) or an `after` command is
   refused, naming each command, before anything runs. `stc show <source>/<kind>` lists the commands under `commands:`; once you have read
   them, add `trust: true` to the source, and its kinds run their commands as the project's own do.
-  Trust goes with the lock: after `stc fetch -update`, read what changed.
+  Trust goes with the lock: `stc fetch -update` names the commit a source had, and for a trusted
+  source lists the commands of its kinds that are new at the new commit, to read before using it.
 
   ```yaml
   sources:

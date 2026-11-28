@@ -297,13 +297,11 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return refuse(stderr, []string{fmt.Sprintf(msgFetchFailed, "", err.Error())})
 	}
-	// -update resolves every ref again, so it needs nothing of the lock, which may be broken.
-	lock := lockDocument{Sources: map[string]lockedSource{}}
-	if !*update {
-		var refusal string
-		if lock, refusal = current.readLock(); refusal != "" {
-			return refuse(stderr, []string{refusal})
-		}
+	// -update resolves every ref again, so it needs nothing of the lock, which may be broken: it
+	// only tells the commits it had.
+	lock, refusal := current.readLock()
+	if refusal != "" && !*update {
+		return refuse(stderr, []string{refusal})
 	}
 
 	written := lockDocument{Sources: map[string]lockedSource{}}
@@ -330,9 +328,15 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		written.Sources[name] = lockedSource{Git: spec.Git, Ref: spec.Ref, Commit: commit}
-		if fetched {
+		switch {
+		case isLocked && locked.Git == spec.Git && locked.Commit != commit:
+			lines = append(lines, fmt.Sprintf(msgFetchedChanged, name, spec.Ref, commit, locked.Commit))
+			if spec.Trust {
+				lines = append(lines, changedCommands(name, commitDir(cache, spec.Git, locked.Commit), commitDir(cache, spec.Git, commit))...)
+			}
+		case fetched:
 			lines = append(lines, fmt.Sprintf(msgFetched, name, spec.Ref, commit))
-		} else {
+		default:
 			lines = append(lines, fmt.Sprintf(msgCached, name, spec.Ref, commit))
 		}
 	}
@@ -353,6 +357,45 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 	}
 	printLines(stdout, lines)
 	return exitSuccess
+}
+
+// changedCommands gives the lines of the commands of the kinds of a trusted source at its new
+// commit that its kinds at the old commit did not have: trust carries over to the new commit, so
+// they are for the user to read. The old commit may be missing from the cache, and then every
+// command is new.
+func changedCommands(name, oldDirectory, newDirectory string) []string {
+	old, current := sourceCommands(oldDirectory), sourceCommands(newDirectory)
+	var lines []string
+	for _, kindName := range slices.Sorted(maps.Keys(current)) {
+		for _, command := range current[kindName] {
+			if !slices.Contains(old[kindName], command) {
+				lines = append(lines, fmt.Sprintf(msgCommandChanged, name+sourceKindSep+kindName, command))
+			}
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return append([]string{fmt.Sprintf(msgTrustedChanged, name)}, lines...)
+}
+
+// sourceCommands gives the commands of each kind of the source files in directory, by kind; a
+// kind that cannot be read has none.
+func sourceCommands(directory string) map[string][]string {
+	files := os.DirFS(directory)
+	commands := map[string][]string{}
+	for _, kindName := range kindsIn(files, kindsDisplay()) {
+		place := kindsDisplay() + "/" + kindName
+		source, err := fs.ReadFile(files, place+"/"+manifestFile)
+		if err != nil {
+			continue
+		}
+		loaded := &kind{name: kindName, files: files, directory: place, displayPath: place + "/" + manifestFile}
+		if len(loaded.parse(source)) == 0 {
+			commands[kindName] = kindCommands(loaded)
+		}
+	}
+	return commands
 }
 
 // checkSourceKinds gives the problem of a fetched source without .stc/kinds/, or "".
