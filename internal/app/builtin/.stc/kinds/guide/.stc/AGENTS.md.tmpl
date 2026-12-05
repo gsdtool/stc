@@ -29,7 +29,8 @@ stc new <kind> key=value ...
 - A template sees its parameters (`{{.name}}`), its data (`{{.schema.fields}}`) and the values of
   config.yaml (`{{.project.module_path}}`). Functions: `words`, `snake`, `Camel`, `camel`, `base`,
   `join`, beside those of text/template (`if`, `range`, `eq`, `printf`); `{{template "go/header" .}}`
-  runs a partial of `.stc/partials/`.
+  runs a partial of `.stc/partials/`. `{{fail "text"}}` refuses the run with text: use it for values
+  a kind cannot take, instead of a script.
 - A path that gives nothing skips its file: `{{if .http}}http.go{{end}}.tmpl`.
 - For text with `{{` of its own (GitHub Actions, Helm), set `delims: ["[[", "]]"]` in kind.yaml:
   the text of the templates then uses `[["[["]].name]]`; paths and kind.yaml fields keep `{{ }}`.

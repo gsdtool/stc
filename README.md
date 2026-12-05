@@ -339,6 +339,10 @@ when the file already has the text as whole lines — so a repeated run does not
 | `camel` | as `Camel`, but the first word in lower case | `action_call_id` → `actionCallID` |
 | `base` | the last element of a `/` path | `domain/journal` → `journal` |
 | `join` | the items of a list joined by a separator | `{{join .domains ","}}` → `invoice,payment` |
+| `fail` | nothing: the run is refused with the text | `{{if eq .name "main"}}{{fail "main is the entry point"}}{{end}}` |
+
+`fail` lets a kind refuse values its parameters cannot express: in a template, its path, or a field
+of kind.yaml, it stops the run with `stc: <kinds>: <where>: <text>`, before any file is written.
 
 `words`, `snake`, `Camel` and `camel` split a value on `_`, `-` and at a lower case letter or digit
 followed by an upper case one; a run of capitals before a capital with a lower case letter is a

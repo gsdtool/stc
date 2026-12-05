@@ -309,6 +309,18 @@ var templateFunctions = template.FuncMap{
 	"camel": names.LowerCamel,
 	"base":  names.Base,
 	"join":  strings.Join,
+	"fail":  fail,
+}
+
+// failure is the error of {{fail}}: the text the kind gives as the reason of its refusal.
+type failure struct{ text string }
+
+func (failed failure) Error() string { return failed.text }
+
+// fail stops the template it is in: the run is refused with text, so a kind refuses values it
+// cannot take with its own words.
+func fail(text string) (string, error) {
+	return "", failure{text: text}
 }
 
 // parseTemplate parses text as a template with the functions of stc and the partials, which it
@@ -380,10 +392,13 @@ func parseProblem(subject string, err error, text string) string {
 // fieldOfError is the field a failed template was at, as text/template tells it: <.info.name>.
 var fieldOfError = regexp.MustCompile(` at <(\.[^>]*)>: `)
 
-// executionProblem names what a failed template needed: a missing key, by its whole field when it
+// executionProblem names what a failed template needed: the text of {{fail}}, a missing key, by its whole field when it
 // is inside a value (a data or the project values), the parameter whose value is not words, or
 // else the error of text/template.
 func executionProblem(subject string, err error, data map[string]any) string {
+	if failed, isFailure := errors.AsType[failure](err); isFailure {
+		return fmt.Sprintf(msgFailedByKind, subject, failed.text)
+	}
 	if _, quotedKey, found := strings.Cut(err.Error(), missingKeyText); found {
 		if key, unquoteErr := strconv.Unquote(quotedKey); unquoteErr == nil {
 			match := fieldOfError.FindStringSubmatch(err.Error())

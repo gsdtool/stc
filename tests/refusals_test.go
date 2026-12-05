@@ -254,7 +254,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "template uses a function stc does not have", files: oneTemplate(nameParam, "a.txt.tmpl", "{{Snake .name}}"), args: []string{"new", "k", "name=a"},
-			want: `stc: k: template "a.txt.tmpl" does not parse: a.txt.tmpl:1: function "Snake" not defined; the functions of stc are words, snake, Camel, camel, base and join, beside those of text/template`,
+			want: `stc: k: template "a.txt.tmpl" does not parse: a.txt.tmpl:1: function "Snake" not defined; the functions of stc are words, snake, Camel, camel, base, join and fail, beside those of text/template`,
 		},
 		{
 			name: "template with ${{ of its own", files: oneTemplate(nameParam, "a.yml.tmpl", "run: ${{ secrets.X }}"), args: []string{"new", "k", "name=a"},
@@ -263,6 +263,18 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		{
 			name: "template does not parse", files: oneTemplate(nameParam, "a.txt.tmpl", "{{"), args: []string{"new", "k", "name=a"},
 			want: `stc: k: template "a.txt.tmpl" does not parse: a.txt.tmpl:1: unclosed action`,
+		},
+		{
+			name: "template fails", files: oneTemplate(nameParam, "a.txt.tmpl", `{{if eq .name "main"}}{{fail "name main is taken by the entry point"}}{{end}}`), args: []string{"new", "k", "name=main"},
+			want: `stc: k: template "a.txt.tmpl": name main is taken by the entry point`,
+		},
+		{
+			name: "path of a template fails", files: oneTemplate(nameParam, `{{if eq .name "x"}}{{fail "no x"}}{{end}}a.txt.tmpl`, "a"), args: []string{"new", "k", "name=x"},
+			want: `stc: k: template "{{if eq .name \"x\"}}{{fail \"no x\"}}{{end}}a.txt.tmpl": no x`,
+		},
+		{
+			name: "include if fails", files: withKind(oneTemplate(nameParam, "a.txt.tmpl", "a"), "top", "include:\n  - kind: k\n    if: '{{fail \"top cannot include k\"}}'\n", nil), args: []string{"new", "top"},
+			want: `stc: top: include 1 if: top cannot include k`,
 		},
 		{
 			name: "next uses a key without value", files: oneTemplate(nameParam+"next: '{{.zzz}}'\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "name=a"},
