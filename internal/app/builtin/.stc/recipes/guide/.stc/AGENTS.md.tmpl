@@ -34,7 +34,7 @@ stc new <recipe> key=value ...
   runs a partial of `.stc/partials/`. `{{fail "text"}}` refuses the run with text: use it for values
   a recipe cannot take, instead of a script.
 - A path that gives nothing skips its file: `{{if .http}}http.go{{end}}.tmpl`.
-- For text with `{{` of its own (GitHub Actions, Helm), set `delims: ["[[", "]]"]` in recipe.yaml:
+- For text with `{{` of its own (GitHub Actions, Helm), set `delims: ["[["[["]]", "]]"]` in recipe.yaml:
   the text of the templates then uses `[["[["]].name]]`; paths and recipe.yaml fields keep `{{ }}`.
 - `params` have `type` (`string`, `words`, `list`, `bool`), `choices`, `pattern`, `default`.
   `include` applies other recipes: `recipe`, `at` (a directory; `/…` from the project root), `each` (a list parameter or data, the

@@ -133,7 +133,8 @@ func TestStc_Builtin_InitWritesConfigAndGuide(test *testing.T) {
 	if got := fixture.read(".stc/CLAUDE.md"); got != "@AGENTS.md\n" {
 		test.Errorf("CLAUDE.md = %q, want the import of AGENTS.md", got)
 	}
-	if got := fixture.read(".stc/AGENTS.md"); !strings.Contains(got, "stc new <recipe> key=value ... -dry-run -diff") || !strings.Contains(got, "internal/{{snake .name}}.go.tmpl") {
+	if got := fixture.read(".stc/AGENTS.md"); !strings.Contains(got, "stc new <recipe> key=value ... -dry-run -diff") || !strings.Contains(got, "internal/{{snake .name}}.go.tmpl") ||
+		!strings.Contains(got, `delims: ["[[", "]]"]`) || !strings.Contains(got, "uses `[[.name]]`") {
 		test.Errorf("AGENTS.md = %q, want the guide with its templates kept", got)
 	}
 	if again.code != 1 || strings.Count(again.stderr, "already exists") != 3 {
