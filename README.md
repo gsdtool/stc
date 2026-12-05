@@ -210,7 +210,7 @@ Kinds applied with this one, after its own templates, in order.
 | Field | Meaning |
 |---|---|
 | `kind` | the included kind |
-| `at` | template: where it is applied, relative to where this kind is applied; `.` by default |
+| `at` | template: where it is applied, relative to where this kind is applied; `.` by default. A path that starts with `/` is from the project root: `at: /` lets a kind applied deep in the project insert into a file of the root |
 | `with` | templates: the parameters the included kind gets; nothing else is passed down but `.project` |
 | `each` | a `list` parameter, a data that is a list, or a list field of a data (`spec.ops`): the include is applied once per item, with `{{.item}}` and `{{.index}}` (from 1) in `at`, `with` and `if` |
 | `if` | template: the include is applied when it gives `true`, left out when `false` |

@@ -116,18 +116,22 @@ func (resolved *node) resolveInclude(current *project, number int, include inclu
 		}
 	}
 
-	at := "."
+	base := resolved.base
 	if include.At != "" {
 		rendered, problem := execute(fmt.Sprintf("include %d at", number), "at", include.At, data, resolved.kind.partials)
 		if problem != "" {
 			return nil, []string{resolved.refusal("%s", problem)}
 		}
-		if rendered != "." && rendered != "" && !validOutputPath(rendered) {
+		// A path that starts with / is from the project root: a kind applied deep in the project
+		// can still write to the files of its root.
+		relative, fromRoot := strings.CutPrefix(rendered, "/")
+		if fromRoot {
+			base = "."
+		}
+		if relative != "." && relative != "" && !validOutputPath(relative) {
 			return nil, []string{resolved.refusal(msgAtInvalid, number)}
 		}
-		if rendered != "" {
-			at = rendered
-		}
+		base = path.Join(base, relative)
 	}
 
 	given := map[string]string{}
@@ -143,7 +147,7 @@ func (resolved *node) resolveInclude(current *project, number int, include inclu
 	if len(refusals) > 0 {
 		return nil, refusals
 	}
-	return current.resolve(included, given, path.Join(resolved.base, at), label, resolved.chain, resolved.kind.name, append(slices.Clone(stack), included.name))
+	return current.resolve(included, given, base, label, resolved.chain, resolved.kind.name, append(slices.Clone(stack), included.name))
 }
 
 // resolveParams checks the given parameters against kind.yaml and gives every parameter its value,

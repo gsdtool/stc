@@ -267,7 +267,7 @@ func TestStc_Include_Refusal_NamesPlaceInTree(test *testing.T) {
 			name:  "at outside",
 			files: withKind(withKind(fstest.MapFS{}, "a", "include:\n  - kind: b\n    at: ../x\n", nil), "b", "description: b\n", map[string]string{"b.txt.tmpl": "b"}),
 			args:  []string{"new", "a"},
-			want:  `stc: a: include 1: at gives a path outside the place the kind is applied: a path must be relative, without .. and empty parts`,
+			want:  `stc: a: include 1: at gives a path outside the project: a path is relative to where the kind is applied, or from the project root after /, without .. and empty parts`,
 		},
 		{
 			name: "two kinds give one file", files: withKind(withKind(fstest.MapFS{}, "a", "include:\n  - kind: b\n", map[string]string{"x.txt.tmpl": "a"}), "b", "description: b\n", map[string]string{"x.txt.tmpl": "b"}),
@@ -324,5 +324,39 @@ next: Run make generate.
 	want := outcome{stdout: "created a.txt\ncreated b.txt\ncreated c.txt\n\ntop:\n  Run make generate.\n"}
 	if result != want {
 		test.Errorf("run = %+v, want %+v", result, want)
+	}
+}
+
+// at that starts with / is from the project root: a kind applied deep in the project includes a
+// kind that inserts into a file of the root, and one at a directory under the root.
+func TestStc_Include_AtFromRoot_WritesUnderRoot(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	files := withKind(fstest.MapFS{}, "handler", `params:
+  name: {}
+include:
+  - kind: rule
+    at: /
+    with:
+      name: "{{.name}}"
+  - kind: doc
+    at: /docs/{{.name}}
+`, map[string]string{"{{.name}}.txt.tmpl": "handler\n"})
+	withKind(files, "rule", "params:\n  name: {}\n", map[string]string{"lint.yml@rules.tmpl": "- {{.name}}\n"})
+	withKind(files, "doc", "description: doc\n", map[string]string{"README.md.tmpl": "doc\n"})
+	fixture := newFixture(test, files)
+	fixture.write("lint.yml", "rules:\n  # stc:rules\n")
+	fixture.write("internal/app/.keep", "")
+
+	// Act
+	result := fixture.runIn("internal", "new", "handler", "-at", "app", "name=pay")
+
+	// Assert
+	want := outcome{stdout: "created docs/pay/README.md\ncreated internal/app/pay.txt\nupdated lint.yml\n"}
+	if result != want {
+		test.Errorf("run = %+v, want %+v", result, want)
+	}
+	if got, want := fixture.read("lint.yml"), "rules:\n  - pay\n  # stc:rules\n"; got != want {
+		test.Errorf("lint.yml = %q, want %q", got, want)
 	}
 }

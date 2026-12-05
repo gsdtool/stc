@@ -73,7 +73,7 @@ const kindSchema = `{
         "required": ["kind"],
         "properties": {
           "kind": { "type": "string", "description": "The included kind." },
-          "at": { "type": "string", "description": "Template: where the kind is applied, relative to where this kind is applied." },
+          "at": { "type": "string", "description": "Template: where the kind is applied, relative to where this kind is applied; from the project root when it starts with /." },
           "each": { "type": "string", "description": "A list parameter or a data that is a list: the include is applied once per item, with {{.item}} and {{.index}}." },
           "if": { "type": "string", "description": "Template: the include is applied when it gives true." },
           "with": {

@@ -37,7 +37,7 @@ stc new <kind> key=value ...
 - For text with `{{` of its own (GitHub Actions, Helm), set `delims: ["[[", "]]"]` in kind.yaml:
   the text of the templates then uses `[["[["]].name]]`; paths and kind.yaml fields keep `{{ }}`.
 - `params` have `type` (`string`, `words`, `list`, `bool`), `choices`, `pattern`, `default`.
-  `include` applies other kinds: `kind`, `at` (a directory), `each` (a list parameter or data, the
+  `include` applies other kinds: `kind`, `at` (a directory; `/…` from the project root), `each` (a list parameter or data, the
   item is `{{.item}}`), `if`, `with` (their parameters). `data` reads JSON or YAML from a `file` or a
   command's output (`run`); `after` runs commands once the files are written.
 - The built-in kinds write these files: `stc new stc/kind name=<kind>`, `stc/template`,

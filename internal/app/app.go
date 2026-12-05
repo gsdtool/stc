@@ -147,7 +147,7 @@ commands:
 	msgDataFileUnreadable   = "data %q: file %q cannot be read: %s"
 	msgDataFileNotJSON      = "data %q: file %q is not JSON or YAML: %s"
 	msgIfNotBool            = "include %d: if gives neither true nor false"
-	msgAtInvalid            = "include %d: at gives a path outside the place the kind is applied: a path must be relative, without .. and empty parts"
+	msgAtInvalid            = "include %d: at gives a path outside the project: a path is relative to where the kind is applied, or from the project root after /, without .. and empty parts"
 	msgKindEmpty            = "kind has no templates and no includes: add *.tmpl files to %s"
 	msgTemplatesUnreadable  = "templates cannot be read: %s"
 	msgTemplateUnreadable   = "template %q cannot be read: %s"
