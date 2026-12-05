@@ -371,7 +371,7 @@ func executeDelimited(subject, name, text string, data map[string]any, partials 
 	}
 	var result strings.Builder
 	if err := parsed.Execute(&result, data); err != nil {
-		return "", executionProblem(subject, err, data)
+		return "", executionProblem(subject, name, err, data)
 	}
 	return result.String(), ""
 }
@@ -392,10 +392,10 @@ func parseProblem(subject string, err error, text string) string {
 // fieldOfError is the field a failed template was at, as text/template tells it: <.info.name>.
 var fieldOfError = regexp.MustCompile(` at <(\.[^>]*)>: `)
 
-// executionProblem names what a failed template needed: the text of {{fail}}, a missing key, by its whole field when it
-// is inside a value (a data or the project values), the parameter whose value is not words, or
-// else the error of text/template.
-func executionProblem(subject string, err error, data map[string]any) string {
+// executionProblem names what a failed template needed: the text of {{fail}}, a missing key, by
+// its whole field when it is inside a value (a data or the project values), the parameter whose
+// value is not words, or else the failure of text/template told by where it happened.
+func executionProblem(subject, name string, err error, data map[string]any) string {
 	if failed, isFailure := errors.AsType[failure](err); isFailure {
 		return fmt.Sprintf(msgFailedByKind, subject, failed.text)
 	}
@@ -420,7 +420,57 @@ func executionProblem(subject string, err error, data map[string]any) string {
 			}
 		}
 	}
-	return fmt.Sprintf(msgFailed, subject, strings.TrimPrefix(err.Error(), "template: "))
+	return failedAt(subject, name, err)
+}
+
+// executionError is an error of text/template while it executes: the template, line and column,
+// the action and the reason, as in
+// template: a.tmpl:1:2: executing "a.tmpl" at <index .ops 3>: error calling index: index out of range: 3
+var executionError = regexp.MustCompile(`^template: (.*):(\d+):\d+: executing "(?:[^"\\]|\\.)*" at <(.*?)>: (.*)$`)
+
+// failedAt gives the refusal of a template that failed while it executed: the line and the action
+// it failed at, in a partial when not in the template itself, and the reason in the words of the
+// kind's author, without the Go types text/template names.
+func failedAt(subject, name string, err error) string {
+	match := executionError.FindStringSubmatch(err.Error())
+	if match == nil {
+		return fmt.Sprintf(msgFailed, subject, strings.TrimPrefix(err.Error(), "template: "))
+	}
+	failedIn, line, action, reason := match[1], match[2], match[3], match[4]
+	where := "line " + line
+	if failedIn != name {
+		where = fmt.Sprintf("partial %q, line %s", failedIn, line)
+	}
+	if !strings.HasPrefix(action, "{{") {
+		action = "{{" + action + "}}"
+	}
+	return fmt.Sprintf(msgFailedAt, subject, where, action, executionReason(reason, match[3]))
+}
+
+// Reasons of text/template, as executionReason tells them again.
+var (
+	calledFunction = regexp.MustCompile(`^error calling [^:]+: (?:reflect: )?`)
+	fieldOfValue   = regexp.MustCompile(`^can't evaluate field (\S+) in type .*$`)
+	fieldOfNil     = regexp.MustCompile(`^nil pointer evaluating [^.]*\.(\S+)$`)
+)
+
+// executionReason gives the reason text/template tells for a failure at action in the words of a
+// template: a field of a value that has no fields, a field of nothing, or the error of a function.
+func executionReason(reason, action string) string {
+	if match := fieldOfValue.FindStringSubmatch(reason); match != nil {
+		if owner, isField := strings.CutSuffix(action, "."+match[1]); isField && strings.HasPrefix(owner, ".") {
+			return fmt.Sprintf(reasonNotMapping, owner, match[1])
+		}
+		return fmt.Sprintf(reasonNoField, match[1])
+	}
+	if match := fieldOfNil.FindStringSubmatch(reason); match != nil {
+		if owner, isField := strings.CutSuffix(action, "."+match[1]); isField && strings.HasPrefix(owner, ".") {
+			return fmt.Sprintf(reasonNil, owner, match[1])
+		}
+		return fmt.Sprintf(reasonNoField, match[1])
+	}
+	reason = calledFunction.ReplaceAllString(reason, "")
+	return strings.NewReplacer("[]interface {}", "list", "map[string]interface {}", "mapping", "interface {}", "value").Replace(reason)
 }
 
 // validOutputPath says outputPath is a relative slash path that stays under where the kind is

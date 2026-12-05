@@ -277,6 +277,30 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: top: include 1 if: top cannot include k`,
 		},
 		{
+			name: "template fails at an index", files: oneTemplate("params:\n  ops:\n    type: list\n", "a.txt.tmpl", "{{index .ops 3}}"), args: []string{"new", "k", "ops=a"},
+			want: `stc: k: template "a.txt.tmpl" failed at line 1, {{index .ops 3}}: index out of range: 3`,
+		},
+		{
+			name: "template takes a field of a string", files: oneTemplate(nameParam, "a.txt.tmpl", "a\n{{.name.x}}"), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.txt.tmpl" failed at line 2, {{.name.x}}: .name is not a mapping, so it has no field "x"`,
+		},
+		{
+			name: "template takes a field of null", files: func() fstest.MapFS {
+				files := oneTemplate("data:\n  spec:\n    file: spec.yaml\n", "a.txt.tmpl", "{{.spec.owner.name}}")
+				files["spec.yaml"] = templateFile("owner: null\n")
+				return files
+			}(), args: []string{"new", "k"},
+			want: `stc: k: template "a.txt.tmpl" failed at line 1, {{.spec.owner.name}}: .spec.owner is empty, so it has no field "name"`,
+		},
+		{
+			name: "partial fails", files: func() fstest.MapFS {
+				files := oneTemplate(nameParam, "a.txt.tmpl", `{{template "go/p" .}}`)
+				files[".stc/partials/go/p.tmpl"] = templateFile("{{eq .name 1}}")
+				return files
+			}(), args: []string{"new", "k", "name=a"},
+			want: `stc: k: template "a.txt.tmpl" failed at partial "go/p", line 1, {{eq .name 1}}: incompatible types for comparison: string and int`,
+		},
+		{
 			name: "next uses a key without value", files: oneTemplate(nameParam+"next: '{{.zzz}}'\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "name=a"},
 			want: `stc: k: next uses "zzz", which is neither a parameter of the kind nor a value of config.yaml`,
 		},
