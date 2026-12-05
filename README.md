@@ -245,6 +245,8 @@ command fails, the files stay, the commands after it do not run, and stc exits 3
 ### next and examples
 
 `next` is a template printed after a successful run, under the place of its kind in the tree.
+A text that several kinds of the tree give, such as a kind included for each item, prints once,
+under the first of them.
 `examples` are parameter sets that `stc check` plans and `stc show` prints as commands; `at:` in an
 example says where it is applied.
 

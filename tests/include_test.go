@@ -299,3 +299,30 @@ func TestStc_Include_Refusal_NamesPlaceInTree(test *testing.T) {
 		})
 	}
 }
+
+// A next text that several kinds of the tree give prints once, under the first of them.
+func TestStc_Include_SameNextText_PrintsOnce(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	files := withKind(fstest.MapFS{}, "top", `params:
+  items:
+    type: list
+include:
+  - kind: part
+    each: items
+    with:
+      name: "{{.item}}"
+next: Run make generate.
+`, nil)
+	withKind(files, "part", "params:\n  name: {}\nnext: Run make generate.\n", map[string]string{"{{.name}}.txt.tmpl": "x\n"})
+	fixture := newFixture(test, files)
+
+	// Act
+	result := fixture.run("new", "top", "items=a, b, c")
+
+	// Assert
+	want := outcome{stdout: "created a.txt\ncreated b.txt\ncreated c.txt\n\ntop:\n  Run make generate.\n"}
+	if result != want {
+		test.Errorf("run = %+v, want %+v", result, want)
+	}
+}

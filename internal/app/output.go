@@ -40,13 +40,17 @@ type nextText struct {
 	Text string `json:"text"`
 }
 
-// nextTexts gives the next texts that are not blank, in plan order.
+// nextTexts gives the next texts that are not blank, in plan order, each text once: under the
+// first kind that gives it, so a kind included for each item says its next once.
 func nextTexts(top *node) []nextText {
 	var texts []nextText
+	seen := map[string]bool{}
 	var walk func(*node)
 	walk = func(current *node) {
-		if strings.TrimSpace(current.next) != "" {
-			texts = append(texts, nextText{Kind: current.chain, Text: strings.TrimRight(current.next, "\n")})
+		text := strings.TrimRight(current.next, "\n")
+		if strings.TrimSpace(text) != "" && !seen[text] {
+			seen[text] = true
+			texts = append(texts, nextText{Kind: current.chain, Text: text})
 		}
 		for _, child := range current.children {
 			walk(child)
