@@ -71,7 +71,7 @@ func (current *planner) planInsert(planned *node, templatePath, target, anchor s
 		current.updates[filePath] = update
 		content = update.content
 	}
-	if planned.kind.manifest.Inserts[anchor] == insertLines {
+	if planned.recipe.manifest.Inserts[anchor] == insertLines {
 		text = missingLines(content, text)
 	}
 	if strings.TrimSpace(text) == "" {

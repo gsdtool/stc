@@ -13,14 +13,14 @@ import (
 	"testing/fstest"
 )
 
-// manifestK is the path of kind.yaml of the kind k, as refusals name it.
-const manifestK = ".stc/kinds/k/kind.yaml"
+// manifestK is the path of recipe.yaml of the recipe k, as refusals name it.
+const manifestK = ".stc/recipes/k/recipe.yaml"
 
 // Each refusal line, literally; {root} stands for the project root.
 func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 	test.Parallel()
 	oneTemplate := func(manifest, templatePath, text string) fstest.MapFS {
-		return kindK(manifest, map[string]string{templatePath: text})
+		return recipeK(manifest, map[string]string{templatePath: text})
 	}
 	simple := oneTemplate(nameParam, "a.txt.tmpl", "a")
 	cases := []struct {
@@ -40,44 +40,44 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: no .stc directory in "{root}" or its parents: in the project root, start one with stc new stc/init`,
 		},
 		{
-			name: "no kind", files: simple, args: []string{"new"},
-			want: `stc: no kind: write stc new <kind>; kinds: k`,
+			name: "no recipe", files: simple, args: []string{"new"},
+			want: `stc: no recipe: write stc new <recipe>; recipes: k`,
 		},
 		{
-			name: "values without kind", files: simple, args: []string{"new", "name=a"},
-			want: `stc: no kind: write stc new <kind>; kinds: k`,
+			name: "values without recipe", files: simple, args: []string{"new", "name=a"},
+			want: `stc: no recipe: write stc new <recipe>; recipes: k`,
 		},
 		{
 			name: "argument after --", files: simple, args: []string{"new", "k", "--", "-x"},
 			want: `stc: argument "-x" is not key=value: write, for example, name=open_appeal`,
 		},
 		{
-			name: "kind of a source not named", files: simple, args: []string{"new", "acme/k"},
-			want: `stc: kind "acme/k" is of the source "acme", which .stc/config.yaml does not name: add it with stc new stc/source`,
+			name: "recipe of a source not named", files: simple, args: []string{"new", "acme/k"},
+			want: `stc: recipe "acme/k" is of the source "acme", which .stc/config.yaml does not name: add it with stc new stc/source`,
 		},
 		{
-			name: "built-in kind that does not exist", files: simple, args: []string{"new", "stc/zz"},
-			want: `stc: the source "stc" has no kind "zz"; its kinds: stc/config, stc/guide, stc/init, stc/insert, stc/kind, stc/partial, stc/source, stc/template, stc/value`,
+			name: "built-in recipe that does not exist", files: simple, args: []string{"new", "stc/zz"},
+			want: `stc: the source "stc" has no recipe "zz"; its recipes: stc/config, stc/guide, stc/init, stc/insert, stc/partial, stc/recipe, stc/source, stc/template, stc/value`,
 		},
 		{
-			name: "kind named .", files: simple, args: []string{"new", "."},
-			want: `stc: kind "." does not exist; kinds: k`,
+			name: "recipe named .", files: simple, args: []string{"new", "."},
+			want: `stc: recipe "." does not exist; recipes: k`,
 		},
 		{
-			name: "kind with a leading /", files: simple, args: []string{"new", "/k"},
-			want: `stc: kind "/k" does not exist; kinds: k`,
+			name: "recipe with a leading /", files: simple, args: []string{"new", "/k"},
+			want: `stc: recipe "/k" does not exist; recipes: k`,
 		},
 		{
-			name: "unknown kind", files: simple, args: []string{"new", "zz"},
-			want: `stc: kind "zz" does not exist; kinds: k`,
+			name: "unknown recipe", files: simple, args: []string{"new", "zz"},
+			want: `stc: recipe "zz" does not exist; recipes: k`,
 		},
 		{
-			name: "no kinds", files: fstest.MapFS{".stc/kinds": &fstest.MapFile{Mode: fs.ModeDir | 0o755}}, args: []string{"new", "zz"},
-			want: `stc: .stc/kinds has no kinds: put a kind in .stc/kinds/<kind>/kind.yaml, or start one with stc new stc/kind name=<kind>`,
+			name: "no recipes", files: fstest.MapFS{".stc/recipes": &fstest.MapFile{Mode: fs.ModeDir | 0o755}}, args: []string{"new", "zz"},
+			want: `stc: .stc/recipes has no recipes: put a recipe in .stc/recipes/<recipe>/recipe.yaml, or start one with stc new stc/recipe name=<recipe>`,
 		},
 		{
-			name: "kind without kind.yaml", files: fstest.MapFS{".stc/kinds/m/a.txt.tmpl": templateFile("a")}, args: []string{"new", "m"},
-			want: `stc: kind "m" has no kind.yaml: add .stc/kinds/m/kind.yaml`,
+			name: "recipe without recipe.yaml", files: fstest.MapFS{".stc/recipes/m/a.txt.tmpl": templateFile("a")}, args: []string{"new", "m"},
+			want: `stc: recipe "m" has no recipe.yaml: add .stc/recipes/m/recipe.yaml`,
 		},
 		{
 			name: "argument without equals sign", files: simple, args: []string{"new", "k", "open"},
@@ -105,7 +105,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 				`stc: key "Name" is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _`,
 		},
 
-		// config.yaml and kind.yaml.
+		// config.yaml and recipe.yaml.
 		{
 			name: "config.yaml field unknown", files: withConfig(simple, "value:\n  a: b\n"), args: []string{"new", "k", "name=a"},
 			want: `stc: .stc/config.yaml:1: unknown field "value"`,
@@ -115,27 +115,27 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: .stc/config.yaml: key "Org" is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _`,
 		},
 		{
-			name: "kind.yaml field misspelt", files: oneTemplate("params:\n  name:\n    defualt: x\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			name: "recipe.yaml field misspelt", files: oneTemplate("params:\n  name:\n    defualt: x\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:3: unknown field "defualt"`,
 		},
 		{
-			name: "kind.yaml fields misspelt, each refused", files: oneTemplate("descripton: d\nparams:\n  name:\n    hlp: x\n    typ: words\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			name: "recipe.yaml fields misspelt, each refused", files: oneTemplate("descripton: d\nparams:\n  name:\n    hlp: x\n    typ: words\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:1: unknown field "descripton"` + "\n" + `stc: ` + manifestK + `:4: unknown field "hlp"` + "\n" + `stc: ` + manifestK + `:5: unknown field "typ"`,
 		},
 		{
-			name: "kind.yaml text for a parameter", files: oneTemplate("params:\n  name: x\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			name: "recipe.yaml text for a parameter", files: oneTemplate("params:\n  name: x\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:2: expected a mapping, found a single value`,
 		},
 		{
-			name: "kind.yaml list for mapping", files: oneTemplate("params: [name]\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			name: "recipe.yaml list for mapping", files: oneTemplate("params: [name]\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:1: expected a mapping, found a list`,
 		},
 		{
-			name: "kind.yaml mapping for text", files: oneTemplate("description:\n  a: b\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			name: "recipe.yaml mapping for text", files: oneTemplate("description:\n  a: b\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:2: expected a single value, found a mapping`,
 		},
 		{
-			name: "kind.yaml not YAML", files: oneTemplate("params: [\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			name: "recipe.yaml not YAML", files: oneTemplate("params: [\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:1: did not find expected node content`,
 		},
 		{
@@ -152,11 +152,11 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "pattern invalid", files: oneTemplate("params:\n  name: {pattern: '('}\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
-			want: "stc: .stc/kinds/k/kind.yaml:2: pattern of parameter \"name\" is not a regular expression: missing closing ): `(`",
+			want: "stc: .stc/recipes/k/recipe.yaml:2: pattern of parameter \"name\" is not a regular expression: missing closing ): `(`",
 		},
 		{
 			name: "pattern of a bool", files: oneTemplate("params:\n  name: {type: bool, pattern: x}\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
-			want: `stc: .stc/kinds/k/kind.yaml:2: parameter "name" is bool, which takes no pattern`,
+			want: `stc: .stc/recipes/k/recipe.yaml:2: parameter "name" is bool, which takes no pattern`,
 		},
 		{
 			name: "value does not match the pattern", files: oneTemplate("params:\n  name: {pattern: '[a-z]+'}\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "name=a1"},
@@ -172,7 +172,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "path with ..", files: oneTemplate(nameParam, "{{.name}}.txt.tmpl", "a"), args: []string{"new", "k", "name=a/../b"},
-			want: `stc: k: template "{{.name}}.txt.tmpl" gives path "a/../b.txt" outside the place the kind is applied: a path must be relative, without .. and empty parts`,
+			want: `stc: k: template "{{.name}}.txt.tmpl" gives path "a/../b.txt" outside the place the recipe is applied: a path must be relative, without .. and empty parts`,
 		},
 		{
 			name: "parameter type unknown", files: oneTemplate("params:\n  name:\n    type: int\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
@@ -191,19 +191,19 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: ` + manifestK + `:4: parameter "name": default: the value is not one of a, b`,
 		},
 		{
-			name: "include without kind", files: oneTemplate("include:\n  - at: x\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
-			want: `stc: ` + manifestK + `:2: include has no kind: add kind: <kind>`,
+			name: "include without recipe", files: oneTemplate("include:\n  - at: x\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			want: `stc: ` + manifestK + `:2: include has no recipe: add recipe: <recipe>`,
 		},
 		{
-			name: "each not a list", files: oneTemplate(nameParam+"include:\n  - kind: k\n    each: name\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			name: "each not a list", files: oneTemplate(nameParam+"include:\n  - recipe: k\n    each: name\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:5: each "name" is neither a list parameter, a data, nor a field of a data such as spec.ops: declare a parameter with type: list, or a data`,
 		},
 		{
-			name: "with key invalid", files: oneTemplate("include:\n  - kind: k\n    with:\n      Name: a\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			name: "with key invalid", files: oneTemplate("include:\n  - recipe: k\n    with:\n      Name: a\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:4: with key "Name" is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _`,
 		},
 		{
-			name: "at does not parse", files: oneTemplate("include:\n  - kind: k\n    at: '{{'\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
+			name: "at does not parse", files: oneTemplate("include:\n  - recipe: k\n    at: '{{'\n", "a.txt.tmpl", "a"), args: []string{"new", "k"},
 			want: `stc: ` + manifestK + `:3: at does not parse: at:1: unclosed action`,
 		},
 
@@ -214,8 +214,8 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 				`stc: k: parameter "name" is required: add name=<value>`,
 		},
 		{
-			name: "parameter of a kind without parameters", files: oneTemplate("description: d\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "a=b"},
-			want: `stc: k: parameter "a" is not declared: the kind has no parameters`,
+			name: "parameter of a recipe without parameters", files: oneTemplate("description: d\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "a=b"},
+			want: `stc: k: parameter "a" is not declared: the recipe has no parameters`,
 		},
 		{
 			name: "value not a choice", files: oneTemplate("params:\n  db:\n    choices: [postgres, none]\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "db=mysql"},
@@ -236,12 +236,12 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 
 		// Templates.
 		{
-			name: "kind without templates", files: kindK(nameParam, nil), args: []string{"new", "k", "name=a"},
-			want: `stc: k: kind has no templates and no includes: add *.tmpl files to .stc/kinds/k`,
+			name: "recipe without templates", files: recipeK(nameParam, nil), args: []string{"new", "k", "name=a"},
+			want: `stc: k: recipe has no templates and no includes: add *.tmpl files to .stc/recipes/k`,
 		},
 		{
 			name: "template uses a key without value", files: oneTemplate(nameParam, "a.txt.tmpl", "{{.zzz}}"), args: []string{"new", "k", "name=a"},
-			want: `stc: k: template "a.txt.tmpl" uses "zzz", which is neither a parameter of the kind nor a value of config.yaml`,
+			want: `stc: k: template "a.txt.tmpl" uses "zzz", which is neither a parameter of the recipe nor a value of config.yaml`,
 		},
 		{
 			name: "template uses a project value without value", files: oneTemplate(nameParam, "a.txt.tmpl", "{{.project.org}}"), args: []string{"new", "k", "name=a"},
@@ -258,7 +258,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "template with ${{ of its own", files: oneTemplate(nameParam, "a.yml.tmpl", "run: ${{ secrets.X }}"), args: []string{"new", "k", "name=a"},
-			want: `stc: k: template "a.yml.tmpl" does not parse: a.yml.tmpl:1: function "secrets" not defined; for text with ${{ of its own, set delims: ["[[", "]]"] in kind.yaml`,
+			want: `stc: k: template "a.yml.tmpl" does not parse: a.yml.tmpl:1: function "secrets" not defined; for text with ${{ of its own, set delims: ["[[", "]]"] in recipe.yaml`,
 		},
 		{
 			name: "template does not parse", files: oneTemplate(nameParam, "a.txt.tmpl", "{{"), args: []string{"new", "k", "name=a"},
@@ -273,7 +273,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 			want: `stc: k: template "{{if eq .name \"x\"}}{{fail \"no x\"}}{{end}}a.txt.tmpl": no x`,
 		},
 		{
-			name: "include if fails", files: withKind(oneTemplate(nameParam, "a.txt.tmpl", "a"), "top", "include:\n  - kind: k\n    if: '{{fail \"top cannot include k\"}}'\n", nil), args: []string{"new", "top"},
+			name: "include if fails", files: withRecipe(oneTemplate(nameParam, "a.txt.tmpl", "a"), "top", "include:\n  - recipe: k\n    if: '{{fail \"top cannot include k\"}}'\n", nil), args: []string{"new", "top"},
 			want: `stc: top: include 1 if: top cannot include k`,
 		},
 		{
@@ -302,7 +302,7 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "next uses a key without value", files: oneTemplate(nameParam+"next: '{{.zzz}}'\n", "a.txt.tmpl", "a"), args: []string{"new", "k", "name=a"},
-			want: `stc: k: next uses "zzz", which is neither a parameter of the kind nor a value of config.yaml`,
+			want: `stc: k: next uses "zzz", which is neither a parameter of the recipe nor a value of config.yaml`,
 		},
 		{
 			name: "string value not words in a template", files: oneTemplate(nameParam, "a.txt.tmpl", "{{snake .name}}"), args: []string{"new", "k", "name=open appeal"},
@@ -310,15 +310,15 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name: "path outside", files: oneTemplate(nameParam, "{{.name}}/a.txt.tmpl", "a"), args: []string{"new", "k", "name=../x"},
-			want: `stc: k: template "{{.name}}/a.txt.tmpl" gives path "../x/a.txt" outside the place the kind is applied: a path must be relative, without .. and empty parts`,
+			want: `stc: k: template "{{.name}}/a.txt.tmpl" gives path "../x/a.txt" outside the place the recipe is applied: a path must be relative, without .. and empty parts`,
 		},
 		{
 			name: "path with empty element", files: oneTemplate(nameParam, "d/{{.name}}/a.txt.tmpl", "a"), args: []string{"new", "k", "name="},
-			want: `stc: k: template "d/{{.name}}/a.txt.tmpl" gives path "d//a.txt" outside the place the kind is applied: a path must be relative, without .. and empty parts`,
+			want: `stc: k: template "d/{{.name}}/a.txt.tmpl" gives path "d//a.txt" outside the place the recipe is applied: a path must be relative, without .. and empty parts`,
 		},
 		{
 			name:  "two templates give one path",
-			files: kindK(nameParam, map[string]string{"a.txt.tmpl": "a", "{{.name}}.txt.tmpl": "b"}), args: []string{"new", "k", "name=a"},
+			files: recipeK(nameParam, map[string]string{"a.txt.tmpl": "a", "{{.name}}.txt.tmpl": "b"}), args: []string{"new", "k", "name=a"},
 			want: `stc: k: template "{{.name}}.txt.tmpl" gives the file "a.txt", which k template "a.txt.tmpl" gives too: fix the template paths`,
 		},
 		{
@@ -335,10 +335,10 @@ func TestStc_New_Refusal_PrintsReasonsAndExitsOne(test *testing.T) {
 		},
 		{
 			name:  "two reasons of the template stage in order, next first",
-			files: kindK(nameParam+"next: '{{.third}}'\n", map[string]string{"b/a.txt.tmpl": "{{.first}}", "a.txt.tmpl": "{{.second}}"}), args: []string{"new", "k", "name=a"},
-			want: `stc: k: next uses "third", which is neither a parameter of the kind nor a value of config.yaml` + "\n" +
-				`stc: k: template "a.txt.tmpl" uses "second", which is neither a parameter of the kind nor a value of config.yaml` + "\n" +
-				`stc: k: template "b/a.txt.tmpl" uses "first", which is neither a parameter of the kind nor a value of config.yaml`,
+			files: recipeK(nameParam+"next: '{{.third}}'\n", map[string]string{"b/a.txt.tmpl": "{{.first}}", "a.txt.tmpl": "{{.second}}"}), args: []string{"new", "k", "name=a"},
+			want: `stc: k: next uses "third", which is neither a parameter of the recipe nor a value of config.yaml` + "\n" +
+				`stc: k: template "a.txt.tmpl" uses "second", which is neither a parameter of the recipe nor a value of config.yaml` + "\n" +
+				`stc: k: template "b/a.txt.tmpl" uses "first", which is neither a parameter of the recipe nor a value of config.yaml`,
 		},
 		{
 			name: "refused parameters stop the template stage", files: oneTemplate(nameParam, "a.txt.tmpl", "{{.zzz}}"), args: []string{"new", "k"},
@@ -385,7 +385,7 @@ func withConfig(files fstest.MapFS, text string) fstest.MapFS {
 // prints the usage; both to stderr with exit code 1.
 func TestStc_Run_WrongFlagOrNoCommand_PrintsUsage(test *testing.T) {
 	test.Parallel()
-	fixture := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+	fixture := newFixture(test, recipeK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
 	for _, check := range []struct {
 		args   []string
 		prefix string
@@ -408,8 +408,8 @@ func TestStc_New_TemplateUnreadable_RefusesWithOSError(test *testing.T) {
 	}
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
-	if err := os.Symlink("none", filepath.Join(fixture.root, ".stc", "kinds", "k", "b.txt.tmpl")); err != nil {
+	fixture := newFixture(test, recipeK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+	if err := os.Symlink("none", filepath.Join(fixture.root, ".stc", "recipes", "k", "b.txt.tmpl")); err != nil {
 		test.Fatal(err)
 	}
 	before := fixture.snapshot()

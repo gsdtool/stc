@@ -16,10 +16,10 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// defaultDataTimeout is how long a data command may run when kind.yaml gives no timeout.
+// defaultDataTimeout is how long a data command may run when recipe.yaml gives no timeout.
 const defaultDataTimeout = time.Minute
 
-// The environment a data command gets besides stc's own: where the project is, and where the kind
+// The environment a data command gets besides stc's own: where the project is, and where the recipe
 // is applied, from the project root.
 const (
 	envProject = "STC_PROJECT"
@@ -36,7 +36,7 @@ func (current *project) loadData(resolved *node, name string, spec dataSpec) (an
 
 	args := make([]string, 0, len(spec.Run))
 	for index, text := range spec.Run {
-		arg, problem := execute(fmt.Sprintf("data %q run %d", name, index+1), name, text, resolved.data, resolved.kind.partials)
+		arg, problem := execute(fmt.Sprintf("data %q run %d", name, index+1), name, text, resolved.data, resolved.recipe.partials)
 		if problem != "" {
 			return nil, problem
 		}
@@ -81,7 +81,7 @@ func (current *project) loadData(resolved *node, name string, spec dataSpec) (an
 
 // loadDataFile gives the content of the data file of a node, from the project root.
 func (current *project) loadDataFile(resolved *node, name, fileTemplate string) (any, string) {
-	filePath, problem := execute(fmt.Sprintf("data %q file", name), name, fileTemplate, resolved.data, resolved.kind.partials)
+	filePath, problem := execute(fmt.Sprintf("data %q file", name), name, fileTemplate, resolved.data, resolved.recipe.partials)
 	if problem != "" {
 		return nil, problem
 	}

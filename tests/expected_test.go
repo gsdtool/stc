@@ -10,12 +10,12 @@ import (
 	"testing"
 )
 
-// expectedFixture gives a project whose kind k creates <name>.txt and inserts the name into
+// expectedFixture gives a project whose recipe k creates <name>.txt and inserts the name into
 // list.txt, with two examples.
 func expectedFixture(test *testing.T) fixture {
 	test.Helper()
 	manifest := nameParam + "examples:\n  - name: a\n  - name: b\n"
-	files := kindK(manifest, map[string]string{
+	files := recipeK(manifest, map[string]string{
 		"{{.name}}.txt.tmpl":  "hello {{.name}}\n",
 		"list.txt@names.tmpl": "- {{.name}}",
 	})
@@ -38,7 +38,7 @@ func TestStc_Expected_UpdateThenCompare(test *testing.T) {
 	grown := fixture.run("check")
 
 	// Assert
-	want := outcome{stdout: "checked 1 kind and 2 examples\nwrote the expected output of 2 examples to .stc/expected\n"}
+	want := outcome{stdout: "checked 1 recipe and 2 examples\nwrote the expected output of 2 examples to .stc/expected\n"}
 	if updated != want {
 		test.Errorf("check -update = %+v, want %+v", updated, want)
 	}
@@ -55,7 +55,7 @@ func TestStc_Expected_UpdateThenCompare(test *testing.T) {
 	if fixture.read("list.txt") != "# items\n# stc:names\n- old\n" {
 		test.Errorf("list.txt = %q, want it as written", fixture.read("list.txt"))
 	}
-	wantChecked := outcome{stdout: "checked 1 kind and 2 examples, 2 of them against .stc/expected\n"}
+	wantChecked := outcome{stdout: "checked 1 recipe and 2 examples, 2 of them against .stc/expected\n"}
 	if checked != wantChecked {
 		test.Errorf("check = %+v, want %+v", checked, wantChecked)
 	}
@@ -71,7 +71,7 @@ func TestStc_Expected_DifferenceRefused(test *testing.T) {
 	// Arrange
 	fixture := expectedFixture(test)
 	fixture.run("check", "-update")
-	fixture.write(".stc/kinds/k/{{.name}}.txt.tmpl", "hi {{.name}}\n")
+	fixture.write(".stc/recipes/k/{{.name}}.txt.tmpl", "hi {{.name}}\n")
 	fixture.write(".stc/expected/k/1/gone.txt", "x\n")
 	fixture.write(".stc/expected/k/3/a.txt", "x\n")
 	fixture.write(".stc/expected/other/1/a.txt", "x\n")

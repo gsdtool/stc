@@ -11,7 +11,7 @@ import (
 )
 
 // checkSpec is one command of check in config.yaml. stc check runs it in a copy of the project with
-// an example applied, for each example: the files a kind writes must build, not only plan.
+// an example applied, for each example: the files a recipe writes must build, not only plan.
 type checkSpec struct {
 	Run     []string `yaml:"run"`
 	Timeout string   `yaml:"timeout"`

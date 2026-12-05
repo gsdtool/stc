@@ -1,0 +1,20 @@
+description: |-
+  a new recipe: its recipe.yaml and its first template
+  Starts .stc/ when the project has none.
+delims: ["[[", "]]"]
+params:
+  name:
+    help: the name of the recipe, its directory in .stc/recipes
+    type: words
+  file:
+    help: where the first template puts its file, itself a template of the recipe's parameters
+    pattern: "[^/].*"
+    default: "{{snake .name}}.txt"
+examples:
+  - name: handler
+  - name: handler
+    file: "internal/handlers/{{snake .name}}.go"
+next: |-
+  Write the text of .stc/recipes/{{snake .name}}/{{.file}}.tmpl, then try it:
+    stc new {{snake .name}} name=example -dry-run -diff
+  stc check plans the example of .stc/recipes/{{snake .name}}/recipe.yaml.

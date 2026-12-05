@@ -1,4 +1,4 @@
-# Fields of the invoice entity: stc new reads them as data of the entity kind.
+# Fields of the invoice entity: stc new reads them as data of the entity recipe.
 - name: number
   type: string
 - name: total_cents

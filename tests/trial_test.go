@@ -10,12 +10,12 @@ import (
 	"testing"
 )
 
-// trialFixture gives a project whose kind k writes out.txt, bad for the name b, and runs an
+// trialFixture gives a project whose recipe k writes out.txt, bad for the name b, and runs an
 // after command that writes made; config.yaml checks that both say ok.
 func trialFixture(test *testing.T, examples string) fixture {
 	test.Helper()
 	manifest := nameParam + "after:\n  - run: " + helperRun("touch", "made") + "\nexamples:\n" + examples
-	files := kindK(manifest, map[string]string{"out.txt.tmpl": `{{if eq .name "b"}}bad{{else}}ok {{.name}}{{end}}`})
+	files := recipeK(manifest, map[string]string{"out.txt.tmpl": `{{if eq .name "b"}}bad{{else}}ok {{.name}}{{end}}`})
 	files[".stc/config.yaml"] = templateFile("check:\n  - run: " + helperRun("has", "ok", "out.txt", "made") + "\n")
 	return newFixture(test, files)
 }
@@ -32,7 +32,7 @@ func TestStc_Check_CommandsPass_ReportsThem(test *testing.T) {
 	result := fixture.run("check")
 
 	// Assert
-	want := outcome{stdout: "checked 1 kind and 2 examples\nran " + helperBinary + " has ok out.txt made with each example applied in a copy of the project\n"}
+	want := outcome{stdout: "checked 1 recipe and 2 examples\nran " + helperBinary + " has ok out.txt made with each example applied in a copy of the project\n"}
 	if result != want {
 		test.Errorf("check = %+v, want %+v", result, want)
 	}
@@ -67,7 +67,7 @@ func TestStc_Check_CommandFails_RefusesExample(test *testing.T) {
 	if result != want {
 		test.Errorf("check = %+v, want %+v", result, want)
 	}
-	if want := (outcome{stdout: "checked 1 kind and 2 examples\n"}); noRun != want {
+	if want := (outcome{stdout: "checked 1 recipe and 2 examples\n"}); noRun != want {
 		test.Errorf("check -no-run = %+v, want %+v", noRun, want)
 	}
 }
@@ -76,7 +76,7 @@ func TestStc_Check_CommandFails_RefusesExample(test *testing.T) {
 func TestStc_Check_CommandInvalid_Refuses(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	files := kindK(nameParam, map[string]string{"a.txt.tmpl": "a"})
+	files := recipeK(nameParam, map[string]string{"a.txt.tmpl": "a"})
 	files[".stc/config.yaml"] = templateFile("check:\n  - run: []\n  - run: [go]\n    timeout: soon\n")
 	fixture := newFixture(test, files)
 

@@ -1,0 +1,13 @@
+description: a new template of a recipe, which creates one more file
+delims: ["[[", "]]"]
+params:
+  recipe:
+    help: the recipe the template is of
+    type: words
+  file:
+    help: where the template puts its file, itself a template of the recipe's parameters
+    pattern: "[^/].*"
+examples:
+  - recipe: handler
+    file: "internal/handlers/{{snake .name}}_test.go"
+next: Write the text of .stc/recipes/{{snake .recipe}}/{{.file}}.tmpl.

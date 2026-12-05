@@ -13,7 +13,7 @@ import (
 func TestStc_Diff_PrintsChanges(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	files := kindK(nameParam, map[string]string{
+	files := recipeK(nameParam, map[string]string{
 		"{{.name}}.txt.tmpl":  "hello {{.name}}\n",
 		"list.txt@names.tmpl": "{{.name}}",
 	})

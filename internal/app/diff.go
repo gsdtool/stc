@@ -14,8 +14,8 @@ const diffCellLimit = 4_000_000
 
 // diffOp is one line of an edit script: kept, removed or added.
 type diffOp struct {
-	kind byte // ' ', '-' or '+'
-	line string
+	recipe byte // ' ', '-' or '+'
+	line   string
 }
 
 // unifiedDiff gives the unified diff that turns before into after, with the paths of its header;
@@ -27,7 +27,7 @@ func unifiedDiff(beforePath, afterPath string, before, after []byte) string {
 
 	beforeLine, afterLine := 1, 1 // line numbers at ops[index]
 	for index := 0; index < len(ops); {
-		if ops[index].kind == ' ' {
+		if ops[index].recipe == ' ' {
 			beforeLine, afterLine, index = beforeLine+1, afterLine+1, index+1
 			continue
 		}
@@ -37,12 +37,12 @@ func unifiedDiff(beforePath, afterPath string, before, after []byte) string {
 		beforeLine, afterLine = beforeLine-(index-start), afterLine-(index-start)
 		end := index
 		for end < len(ops) {
-			if ops[end].kind != ' ' {
+			if ops[end].recipe != ' ' {
 				end++
 				continue
 			}
 			run := end
-			for run < len(ops) && ops[run].kind == ' ' {
+			for run < len(ops) && ops[run].recipe == ' ' {
 				run++
 			}
 			if run == len(ops) || run-end > 2*diffContext {
@@ -54,16 +54,16 @@ func unifiedDiff(beforePath, afterPath string, before, after []byte) string {
 
 		beforeCount, afterCount := 0, 0
 		for _, op := range ops[start:end] {
-			if op.kind != '+' {
+			if op.recipe != '+' {
 				beforeCount++
 			}
-			if op.kind != '-' {
+			if op.recipe != '-' {
 				afterCount++
 			}
 		}
 		fmt.Fprintf(&result, "@@ -%s +%s @@\n", hunkRange(beforeLine, beforeCount), hunkRange(afterLine, afterCount))
 		for _, op := range ops[start:end] {
-			result.WriteByte(op.kind)
+			result.WriteByte(op.recipe)
 			result.WriteString(strings.TrimSuffix(op.line, "\n"))
 			result.WriteByte('\n')
 			if !strings.HasSuffix(op.line, "\n") {

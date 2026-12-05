@@ -1,6 +1,6 @@
 // Command stc (Standard Template Construct) is a scaffolding tool: a project keeps its standard in
-// .stc/ as kinds, recipes of templates with declared parameters that may include each other, and
-// `stc new <kind>` applies one. It creates files, inserts text into existing files at marker
+// .stc/ as recipes: templates with declared parameters that may include each other, and
+// `stc new <recipe>` applies one. It creates files, inserts text into existing files at marker
 // lines, and prints what is left to do by hand. It never overwrites a file, so a file written by
 // hand is never spoiled, and a refused run changes nothing.
 //

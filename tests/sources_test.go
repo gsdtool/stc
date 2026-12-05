@@ -1,6 +1,6 @@
 package stc_test
 
-// Tests of phase 4: sources of kinds shared by projects, fetched with git into a cache by commit
+// Tests of phase 4: sources of recipes shared by projects, fetched with git into a cache by commit
 // and pinned in .stc/sources.lock.
 
 import (
@@ -13,7 +13,7 @@ import (
 	"testing/fstest"
 )
 
-// sourceRepository is a git repository of kinds: a module that includes a domain of the same
+// sourceRepository is a git repository of recipes: a module that includes a domain of the same
 // source by its bare name, with a partial of the source and a project value of the project that
 // uses it.
 type sourceRepository struct {
@@ -21,7 +21,7 @@ type sourceRepository struct {
 	dir  string
 }
 
-// newSourceRepository commits the kinds of a source and tags the commit v1.
+// newSourceRepository commits the recipes of a source and tags the commit v1.
 func newSourceRepository(test *testing.T) sourceRepository {
 	test.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -31,10 +31,10 @@ func newSourceRepository(test *testing.T) sourceRepository {
 		test.Skip("file URLs of git differ on windows")
 	}
 	repository := sourceRepository{test: test, dir: test.TempDir()}
-	files := withKind(fstest.MapFS{}, "module", nameParam+"include:\n  - kind: domain\n    at: '{{.name}}'\n    with:\n      name: entity\n", map[string]string{
+	files := withRecipe(fstest.MapFS{}, "module", nameParam+"include:\n  - recipe: domain\n    at: '{{.name}}'\n    with:\n      name: entity\n", map[string]string{
 		"{{.name}}/module.txt.tmpl": "{{template \"header\" .}}module {{.name}}\n// stc:domains\n",
 	})
-	withKind(files, "domain", nameParam, map[string]string{"module.txt@domains.tmpl": "domain {{.name}}\n"})
+	withRecipe(files, "domain", nameParam, map[string]string{"module.txt@domains.tmpl": "domain {{.name}}\n"})
 	files[".stc/partials/header.tmpl"] = templateFile("by {{.project.org}}\n")
 	if err := os.CopyFS(repository.dir, files); err != nil {
 		test.Fatal(err)
@@ -74,17 +74,17 @@ func (repository sourceRepository) url() string {
 // of the test, which the runs of stc get from the environment.
 func sourceFixture(test *testing.T, repository sourceRepository, ref string) fixture {
 	test.Helper()
-	files := kindK(nameParam, map[string]string{"a.txt.tmpl": "a"})
+	files := recipeK(nameParam, map[string]string{"a.txt.tmpl": "a"})
 	files[".stc/config.yaml"] = templateFile("values:\n  org: shop\nsources:\n  acme:\n    git: " + repository.url() + "\n    ref: " + ref + "\n")
 	fixture := newFixture(test, files)
 	test.Setenv("STC_CACHE", test.TempDir())
 	return fixture
 }
 
-// fetch resolves the ref to its commit and writes the lock; then the kinds of the source are
-// source/kind for new, list and show, with includes inside the source by bare name, the partials
+// fetch resolves the ref to its commit and writes the lock; then the recipes of the source are
+// source/recipe for new, list and show, with includes inside the source by bare name, the partials
 // of the source and the values of the project.
-func TestStc_Sources_FetchThenUseKinds(test *testing.T) {
+func TestStc_Sources_FetchThenUseRecipes(test *testing.T) {
 	// Arrange
 	repository := newSourceRepository(test)
 	commit := repository.git("rev-parse", "HEAD")
@@ -211,7 +211,7 @@ func TestStc_Sources_RefuseOptionsAndCommands(test *testing.T) {
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			// Arrange
-			files := kindK(nameParam, map[string]string{"a.txt.tmpl": "a"})
+			files := recipeK(nameParam, map[string]string{"a.txt.tmpl": "a"})
 			files[".stc/config.yaml"] = templateFile(testCase.config)
 			if testCase.lock != "" {
 				files[".stc/sources.lock"] = templateFile(testCase.lock)
@@ -231,7 +231,7 @@ func TestStc_Sources_RefuseOptionsAndCommands(test *testing.T) {
 
 	// ext:: runs a command; git may not use it for a source.
 	marker := filepath.Join(test.TempDir(), "ran")
-	files := kindK(nameParam, map[string]string{"a.txt.tmpl": "a"})
+	files := recipeK(nameParam, map[string]string{"a.txt.tmpl": "a"})
 	files[".stc/config.yaml"] = templateFile("sources:\n  acme:\n    git: \"ext::sh -c touch% " + marker + "\"\n    ref: v1\n")
 	fixture := newFixture(test, files)
 	test.Setenv("STC_CACHE", test.TempDir())
@@ -241,14 +241,14 @@ func TestStc_Sources_RefuseOptionsAndCommands(test *testing.T) {
 	}
 }
 
-// A kind of a source that runs commands, data run or after, is refused until config.yaml trusts the
-// source, with nothing written; stc show lists the commands to read first. A kind without commands
+// A recipe of a source that runs commands, data run or after, is refused until config.yaml trusts the
+// source, with nothing written; stc show lists the commands to read first. A recipe without commands
 // needs no trust. A trusted source runs them.
 func TestStc_Sources_UntrustedRefusesCommands(test *testing.T) {
 	// Arrange
 	repository := newSourceRepository(test)
 	manifest := "data:\n  info:\n    run: " + helperRun("print", `{"v": 1}`) + "\nafter:\n  - run: " + helperRun("print", "done") + "\n"
-	files := withKind(fstest.MapFS{}, "tool", manifest, map[string]string{"tool.txt.tmpl": "v{{.info.v}}\n"})
+	files := withRecipe(fstest.MapFS{}, "tool", manifest, map[string]string{"tool.txt.tmpl": "v{{.info.v}}\n"})
 	if err := os.CopyFS(repository.dir, files); err != nil {
 		test.Fatal(err)
 	}
@@ -266,8 +266,8 @@ func TestStc_Sources_UntrustedRefusesCommands(test *testing.T) {
 	trusted := fixture.run("new", "acme/tool", "-no-run")
 
 	// Assert
-	position := "acme/.stc/kinds/tool/kind.yaml"
-	advice := "and the source \"acme\" is not trusted: read the kind with stc show, then add trust: true to the source \"acme\" in .stc/config.yaml\n"
+	position := "acme/.stc/recipes/tool/recipe.yaml"
+	advice := "and the source \"acme\" is not trusted: read the recipe with stc show, then add trust: true to the source \"acme\" in .stc/config.yaml\n"
 	wantUntrusted := outcome{
 		stderr: "stc: " + position + ":2: data \"info\" runs a command, " + advice +
 			"stc: " + position + ":5: after 1 runs a command, " + advice,
@@ -287,7 +287,7 @@ func TestStc_Sources_UntrustedRefusesCommands(test *testing.T) {
 		test.Errorf("tool.txt = %q, want the data of the command", fixture.read("tool.txt"))
 	}
 	if plain.code != 0 {
-		test.Errorf("new of an untrusted kind without commands = %+v, want success", plain)
+		test.Errorf("new of an untrusted recipe without commands = %+v, want success", plain)
 	}
 }
 
@@ -300,7 +300,7 @@ func TestStc_Sources_SymbolicLinkRefused(test *testing.T) {
 	if err := os.WriteFile(secret, []byte("secret\n"), 0o644); err != nil {
 		test.Fatal(err)
 	}
-	if err := os.Symlink(secret, filepath.Join(repository.dir, ".stc/kinds/module/leak.txt.tmpl")); err != nil {
+	if err := os.Symlink(secret, filepath.Join(repository.dir, ".stc/recipes/module/leak.txt.tmpl")); err != nil {
 		test.Fatal(err)
 	}
 	repository.commit("v1")
@@ -311,7 +311,7 @@ func TestStc_Sources_SymbolicLinkRefused(test *testing.T) {
 	used := fixture.run("new", "acme/module", "name=billing")
 
 	// Assert
-	want := outcome{stderr: "stc: fetching source \"acme\" failed: the repository has \".stc/kinds/module/leak.txt.tmpl\", a symbolic link or another file that is not regular: a source has only files and directories\n", code: 1}
+	want := outcome{stderr: "stc: fetching source \"acme\" failed: the repository has \".stc/recipes/module/leak.txt.tmpl\", a symbolic link or another file that is not regular: a source has only files and directories\n", code: 1}
 	if fetched != want {
 		test.Errorf("fetch = %+v, want %+v", fetched, want)
 	}
@@ -320,16 +320,16 @@ func TestStc_Sources_SymbolicLinkRefused(test *testing.T) {
 	}
 }
 
-// A kind of a source that is not trusted writes nothing under .stc/ or .git/, where it could add
+// A recipe of a source that is not trusted writes nothing under .stc/ or .git/, where it could add
 // trust to its own source; trusted, it may.
 func TestStc_Sources_UntrustedWritesNoStcFiles(test *testing.T) {
 	// Arrange
 	repository := newSourceRepository(test)
-	files := withKind(fstest.MapFS{}, "trusting", "description: d\n", map[string]string{
+	files := withRecipe(fstest.MapFS{}, "trusting", "description: d\n", map[string]string{
 		".stc/config.yaml@sources.tmpl": "evil:\n  git: x\n  ref: y\n  trust: true\n",
 	})
-	withKind(files, "hook", "description: d\n", map[string]string{`{{".git"}}/hooks/pre-commit.tmpl`: "x"})
-	withKind(files, "upper", "description: d\n", map[string]string{`{{".STC."}}/config.yaml@sources.tmpl`: "x: y\n"})
+	withRecipe(files, "hook", "description: d\n", map[string]string{`{{".git"}}/hooks/pre-commit.tmpl`: "x"})
+	withRecipe(files, "upper", "description: d\n", map[string]string{`{{".STC."}}/config.yaml@sources.tmpl`: "x: y\n"})
 	if err := os.CopyFS(repository.dir, files); err != nil {
 		test.Fatal(err)
 	}
@@ -345,15 +345,15 @@ func TestStc_Sources_UntrustedWritesNoStcFiles(test *testing.T) {
 	upper := fixture.run("new", "acme/upper")
 
 	// Assert
-	wantInsert := outcome{stderr: "stc: acme/trusting: template \".stc/config.yaml@sources.tmpl\" writes \".stc/config.yaml\", inside .stc/: a kind of the source \"acme\", which is not trusted, writes no files there\n", code: 1}
+	wantInsert := outcome{stderr: "stc: acme/trusting: template \".stc/config.yaml@sources.tmpl\" writes \".stc/config.yaml\", inside .stc/: a recipe of the source \"acme\", which is not trusted, writes no files there\n", code: 1}
 	if inserted != wantInsert {
 		test.Errorf("insert into config.yaml = %+v, want %+v", inserted, wantInsert)
 	}
-	wantCreate := outcome{stderr: `stc: acme/hook: template "{{\".git\"}}/hooks/pre-commit.tmpl" writes ".git/hooks/pre-commit", inside .git/: a kind of the source "acme", which is not trusted, writes no files there` + "\n", code: 1}
+	wantCreate := outcome{stderr: `stc: acme/hook: template "{{\".git\"}}/hooks/pre-commit.tmpl" writes ".git/hooks/pre-commit", inside .git/: a recipe of the source "acme", which is not trusted, writes no files there` + "\n", code: 1}
 	if created != wantCreate {
 		test.Errorf("create in .git = %+v, want %+v", created, wantCreate)
 	}
-	if upper.code != 1 || !strings.Contains(upper.stderr, "inside .stc/: a kind of the source") {
+	if upper.code != 1 || !strings.Contains(upper.stderr, "inside .stc/: a recipe of the source") {
 		test.Errorf("insert into .STC./config.yaml = %+v, want the refusal of .stc/", upper)
 	}
 	fixture.assertUnchanged(before)
@@ -379,7 +379,7 @@ func TestStc_Sources_BrokenLockRepairedByFetchUpdate(test *testing.T) {
 
 	// Assert
 	if local.code != 0 {
-		test.Errorf("new of a kind of the project = %+v, want success", local)
+		test.Errorf("new of a recipe of the project = %+v, want success", local)
 	}
 	if used.code != 1 || !strings.Contains(used.stderr, "sources.lock") || used.stderr != plain.stderr || plain.code != 1 {
 		test.Errorf("new of the source = %+v, fetch = %+v, want the same refusal of the lock", used, plain)
@@ -416,13 +416,13 @@ func TestStc_Sources_AnnotatedTagLocksCommit(test *testing.T) {
 	}
 }
 
-// A project whose kinds all come from sources passes check: the kinds of a source are checked in
+// A project whose recipes all come from sources passes check: the recipes of a source are checked in
 // its own repository.
-func TestStc_Sources_CheckWithOnlySourceKinds(test *testing.T) {
+func TestStc_Sources_CheckWithOnlySourceRecipes(test *testing.T) {
 	// Arrange
 	repository := newSourceRepository(test)
 	fixture := sourceFixture(test, repository, "v1")
-	if err := os.RemoveAll(filepath.Join(fixture.root, ".stc/kinds")); err != nil {
+	if err := os.RemoveAll(filepath.Join(fixture.root, ".stc/recipes")); err != nil {
 		test.Fatal(err)
 	}
 	fixture.run("fetch")
@@ -431,12 +431,12 @@ func TestStc_Sources_CheckWithOnlySourceKinds(test *testing.T) {
 	result := fixture.run("check")
 
 	// Assert
-	if want := (outcome{stdout: "checked 0 kinds and 0 examples\n"}); result != want {
+	if want := (outcome{stdout: "checked 0 recipes and 0 examples\n"}); result != want {
 		test.Errorf("check = %+v, want %+v", result, want)
 	}
 }
 
-// list tells a source that is not fetched, and lists the other kinds with exit 0.
+// list tells a source that is not fetched, and lists the other recipes with exit 0.
 func TestStc_Sources_ListTellsSourceNotFetched(test *testing.T) {
 	// Arrange
 	repository := newSourceRepository(test)
@@ -457,7 +457,7 @@ func TestStc_Sources_ListTellsSourceNotFetched(test *testing.T) {
 func TestStc_Sources_UpdateTellsNewCommandsOfTrusted(test *testing.T) {
 	// Arrange
 	repository := newSourceRepository(test)
-	files := withKind(fstest.MapFS{}, "tool", "after:\n  - run: "+helperRun("print", "done")+"\n", map[string]string{"tool.txt.tmpl": "x"})
+	files := withRecipe(fstest.MapFS{}, "tool", "after:\n  - run: "+helperRun("print", "done")+"\n", map[string]string{"tool.txt.tmpl": "x"})
 	if err := os.CopyFS(repository.dir, files); err != nil {
 		test.Fatal(err)
 	}
@@ -465,11 +465,11 @@ func TestStc_Sources_UpdateTellsNewCommandsOfTrusted(test *testing.T) {
 	fixture := sourceFixture(test, repository, "v1")
 	fixture.write(".stc/config.yaml", "values:\n  org: shop\nsources:\n  acme:\n    git: "+repository.url()+"\n    ref: v1\n    trust: true\n")
 	fixture.run("fetch")
-	changed := withKind(fstest.MapFS{}, "tool", "after:\n  - run: "+helperRun("print", "done")+"\n  - run: "+helperRun("print", "more")+"\n", map[string]string{"tool.txt.tmpl": "x"})
+	changed := withRecipe(fstest.MapFS{}, "tool", "after:\n  - run: "+helperRun("print", "done")+"\n  - run: "+helperRun("print", "more")+"\n", map[string]string{"tool.txt.tmpl": "x"})
 	if err := os.CopyFS(repository.dir, changed); err != nil && !os.IsExist(err) {
 		test.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repository.dir, ".stc/kinds/tool/kind.yaml"), changed[".stc/kinds/tool/kind.yaml"].Data, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repository.dir, ".stc/recipes/tool/recipe.yaml"), changed[".stc/recipes/tool/recipe.yaml"].Data, 0o644); err != nil {
 		test.Fatal(err)
 	}
 	current := repository.commit("v1")
@@ -479,7 +479,7 @@ func TestStc_Sources_UpdateTellsNewCommandsOfTrusted(test *testing.T) {
 
 	// Assert
 	want := outcome{stdout: "fetched acme v1 at " + current + ", was " + old + "\n" +
-		"acme is trusted: its kinds run these commands, new since the last commit; read them first\n" +
+		"acme is trusted: its recipes run these commands, new since the last commit; read them first\n" +
 		"  acme/tool: after: " + helperBinary + " print more\n"}
 	if result != want {
 		test.Errorf("fetch -update = %+v, want %+v", result, want)

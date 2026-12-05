@@ -1,0 +1,50 @@
+# stc in this project
+
+This project keeps its standard parts as stc recipes in `.stc/recipes/`. When a recipe makes
+what you need, apply it instead of writing the files by hand; `stc help` gives every command and
+flag of the stc you have.
+
+## Applying a recipe
+
+```sh
+stc list -json                        # the recipes, with their descriptions
+stc show <recipe> -json                 # parameters, includes, commands, examples
+stc new <recipe> key=value ... -dry-run -diff   # what it would write, as a diff
+stc new <recipe> key=value ...
+```
+
+- Paths are from the project root wherever stc runs; `-at <dir>` applies a recipe elsewhere.
+- A refusal (exit 1) changes nothing on disk. Fix every line it prints, then run it again.
+- stc never overwrites a file, and inserts only above a line with the marker `stc:<anchor>`:
+  keep those lines when you edit a file.
+- Exit 2 is a failed write, undone; exit 3 a failed `after` command, with the files kept.
+- `-values <file>` gives the parameters as JSON or YAML; `-json` prints the result as data.
+
+## Changing recipes
+
+- A recipe is `.stc/recipes/<recipe>/recipe.yaml` and its `*.tmpl` templates. The path of a template is
+  the path of its file, itself a template: `internal/{{snake .name}}.go.tmpl`.
+  `<file>@<anchor>.tmpl` inserts into `<file>` above its `stc:<anchor>` line; the same text twice is
+  refused, unless recipe.yaml has `inserts: {<anchor>: lines}`, which adds only the lines the file
+  does not have (imports).
+- `stc schema recipe` and `stc schema config` give every field, as JSON Schema.
+- A template sees its parameters (`{{.name}}`), its data (`{{.schema.fields}}`) and the values of
+  config.yaml (`{{.project.module_path}}`). Functions: `words`, `snake`, `Camel`, `camel`, `base`,
+  `join`, beside those of text/template (`if`, `range`, `eq`, `printf`); `{{template "go/header" .}}`
+  runs a partial of `.stc/partials/`. `{{fail "text"}}` refuses the run with text: use it for values
+  a recipe cannot take, instead of a script.
+- A path that gives nothing skips its file: `{{if .http}}http.go{{end}}.tmpl`.
+- For text with `{{` of its own (GitHub Actions, Helm), set `delims: ["[[", "]]"]` in recipe.yaml:
+  the text of the templates then uses `[["[["]].name]]`; paths and recipe.yaml fields keep `{{ }}`.
+- `params` have `type` (`string`, `words`, `list`, `bool`), `choices`, `pattern`, `default`.
+  `include` applies other recipes: `recipe`, `at` (a directory; `/…` from the project root), `each` (a list parameter or data, the
+  item is `{{.item}}`), `if`, `with` (their parameters). `data` reads JSON or YAML from a `file` or a
+  command's output (`run`); `after` runs commands once the files are written.
+- The built-in recipes write these files: `stc new stc/recipe name=<recipe>`, `stc/template`,
+  `stc/insert`, `stc/partial`, `stc/value`, `stc/source`; `stc show stc/<recipe>` for their
+  parameters.
+- Give every recipe `examples`. After a change run `stc check`; when the change of output is meant,
+  `stc check -update` writes `.stc/expected/` again. Commit `.stc/` with the change. `check:` in
+  config.yaml (`- run: [go, build, ./...]`) makes `stc check` build each example in a copy.
+- `.stc/sources.lock` is written by `stc fetch`: do not edit it. Read the commands of a source
+  recipe with `stc show <source>/<recipe>` before you set `trust: true` for its source.

@@ -1,0 +1,8 @@
+description: |-
+  starts stc in a project: stc/config and stc/guide
+include:
+  - recipe: config
+  - recipe: guide
+examples:
+  - {}
+next: Start a recipe with stc new stc/recipe name=<recipe>.

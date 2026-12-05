@@ -20,17 +20,17 @@ import (
 	"github.com/gsdtool/stc/internal/names"
 )
 
-// The files of a project: .stc/ holds config.yaml and one directory per kind in kinds/, each with
-// its kind.yaml.
+// The files of a project: .stc/ holds config.yaml and one directory per recipe in recipes/, each with
+// its recipe.yaml.
 const (
 	projectDirectory = ".stc"
 	configFile       = "config.yaml"
-	kindsDirectory   = "kinds"
+	recipesDirectory = "recipes"
 	partialsDir      = "partials"
-	manifestFile     = "kind.yaml"
+	manifestFile     = "recipe.yaml"
 )
 
-// Parameter types of kind.yaml.
+// Parameter types of recipe.yaml.
 const (
 	typeString = "string"
 	typeWords  = "words"
@@ -38,7 +38,7 @@ const (
 	typeBool   = "bool"
 )
 
-// keyPattern is the grammar of a key, the same on the command line, in kind.yaml and in config.yaml.
+// keyPattern is the grammar of a key, the same on the command line, in recipe.yaml and in config.yaml.
 var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // reservedKeys are names templates already have: the project values, and the item of an each.
@@ -49,11 +49,11 @@ type project struct {
 	root     string             // directory on disk that holds .stc/
 	files    fs.FS              // the files under root
 	disk     *os.Root           // root, for the files a run reads and writes outside .stc/
-	missing  bool               // no .stc/ was found: root is the working directory, for built-in kinds
+	missing  bool               // no .stc/ was found: root is the working directory, for built-in recipes
 	values   map[string]string  // values of config.yaml, {{.project.<key>}} in templates
 	partials map[string]string  // texts of .stc/partials/, by name: path without .tmpl
 	sources  map[string]*source // sources of config.yaml, by name
-	kinds    map[string]*kind   // kinds loaded so far, by name: source/kind for a kind of a source
+	recipes  map[string]*recipe // recipes loaded so far, by name: source/recipe for a recipe of a source
 	checks   []plannedCommand   // check of config.yaml: what stc check runs with each example applied
 }
 
@@ -84,7 +84,7 @@ func openProject() (*project, []string) {
 }
 
 // openProjectOrNot is openProject that, with orNot and no .stc/ found, gives the working directory
-// as a project without kinds of its own: the built-in kinds start a project there.
+// as a project without recipes of its own: the built-in recipes start a project there.
 func openProjectOrNot(orNot bool) (*project, []string) {
 	workingDirectory, err := os.Getwd()
 	if err != nil {
@@ -95,7 +95,7 @@ func openProjectOrNot(orNot bool) (*project, []string) {
 		return nil, []string{fmt.Sprintf(msgNoProject, workingDirectory)}
 	}
 
-	current := &project{root: root, missing: root == "", values: map[string]string{}, sources: builtinSources(), kinds: map[string]*kind{}}
+	current := &project{root: root, missing: root == "", values: map[string]string{}, sources: builtinSources(), recipes: map[string]*recipe{}}
 	if current.missing {
 		current.root = workingDirectory
 	}
@@ -175,63 +175,63 @@ func readPartials(files fs.FS) (map[string]string, []string) {
 	return partials, refusals
 }
 
-// kindNames gives the names of the kinds a run can use in name order: those of the project, the
-// directories in .stc/kinds/ that have a kind.yaml, then those of the fetched sources. The built-in
-// kinds are not among them: stc list shows them apart.
-func (current *project) kindNames() []string {
-	return append(current.localKindNames(), current.sourceKindNames(false)...)
+// recipeNames gives the names of the recipes a run can use in name order: those of the project, the
+// directories in .stc/recipes/ that have a recipe.yaml, then those of the fetched sources. The built-in
+// recipes are not among them: stc list shows them apart.
+func (current *project) recipeNames() []string {
+	return append(current.localRecipeNames(), current.sourceRecipeNames(false)...)
 }
 
-// localKindNames gives the names of the kinds of the project itself, in name order.
-func (current *project) localKindNames() []string {
+// localRecipeNames gives the names of the recipes of the project itself, in name order.
+func (current *project) localRecipeNames() []string {
 	if current.missing {
 		return nil
 	}
-	return kindsIn(current.files, kindsDisplay())
+	return recipesIn(current.files, recipesDisplay())
 }
 
-// kindsDisplay is the kinds directory as refusals name it.
-func kindsDisplay() string {
-	return projectDirectory + "/" + kindsDirectory
+// recipesDisplay is the recipes directory as refusals name it.
+func recipesDisplay() string {
+	return projectDirectory + "/" + recipesDirectory
 }
 
-// unknownKind gives the refusal line of a kind that is not in the project, or not in its source.
-func (current *project) unknownKind(name string) string {
-	if sourceName, kindName := splitKindName(name); sourceName != "" {
+// unknownRecipe gives the refusal line of a recipe that is not in the project, or not in its source.
+func (current *project) unknownRecipe(name string) string {
+	if sourceName, recipeName := splitRecipeName(name); sourceName != "" {
 		usable, known := current.sources[sourceName]
 		switch {
 		case !known:
 			return fmt.Sprintf(msgUnknownSource, name, sourceName)
 		case usable.problem == "":
-			kindNames := kindsIn(usable.files, kindsDisplay())
-			for index, kindName := range kindNames {
-				kindNames[index] = sourceName + sourceKindSep + kindName
+			recipeNames := recipesIn(usable.files, recipesDisplay())
+			for index, recipeName := range recipeNames {
+				recipeNames[index] = sourceName + sourceRecipeSep + recipeName
 			}
-			return fmt.Sprintf(msgUnknownSourceKind, sourceName, kindName, strings.Join(kindNames, ", "))
+			return fmt.Sprintf(msgUnknownSourceRecipe, sourceName, recipeName, strings.Join(recipeNames, ", "))
 		}
 	}
-	names := current.kindNames()
+	names := current.recipeNames()
 	if len(names) == 0 {
-		return fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())
+		return fmt.Sprintf(msgNoRecipes, recipesDisplay(), recipesDisplay())
 	}
-	return fmt.Sprintf(msgUnknownKind, name, strings.Join(names, ", "))
+	return fmt.Sprintf(msgUnknownRecipe, name, strings.Join(names, ", "))
 }
 
-// kind is a loaded kind.yaml with the directory of its templates.
-type kind struct {
-	name        string // source/kind for a kind of a source
-	source      string // the source of the kind, "" for a kind of the project
+// recipe is a loaded recipe.yaml with the directory of its templates.
+type recipe struct {
+	name        string // source/recipe for a recipe of a source
+	source      string // the source of the recipe, "" for a recipe of the project
 	partials    map[string]string
-	files       fs.FS  // of the project or the source the kind is in
-	directory   string // of the kind in files, a slash path
-	displayPath string // of kind.yaml, as refusals name it
+	files       fs.FS  // of the project or the source the recipe is in
+	directory   string // of the recipe in files, a slash path
+	displayPath string // of recipe.yaml, as refusals name it
 	manifest    manifest
-	paramOrder  []string // parameter names in the order kind.yaml declares them
-	dataOrder   []string // data names in the order kind.yaml declares them
+	paramOrder  []string // parameter names in the order recipe.yaml declares them
+	dataOrder   []string // data names in the order recipe.yaml declares them
 	lines       *yaml.Node
 }
 
-// manifest is kind.yaml.
+// manifest is recipe.yaml.
 type manifest struct {
 	Description string               `yaml:"description"`
 	Params      map[string]paramSpec `yaml:"params"`
@@ -250,7 +250,7 @@ const (
 	insertLines = "lines" // each line the file does not have yet
 )
 
-// paramSpec is one parameter of kind.yaml.
+// paramSpec is one parameter of recipe.yaml.
 type paramSpec struct {
 	Help    string   `yaml:"help"`
 	Type    string   `yaml:"type"`
@@ -271,23 +271,23 @@ func (spec paramSpec) compiledPattern() (*regexp.Regexp, error) {
 	return regexp.MustCompile(`^(?:` + spec.Pattern + `)$`), nil
 }
 
-// dataSpec is one data of kind.yaml: values read from a command's output or from a file.
+// dataSpec is one data of recipe.yaml: values read from a command's output or from a file.
 type dataSpec struct {
 	Run     []string `json:"run,omitempty"     yaml:"run"`
 	File    string   `json:"file,omitempty"    yaml:"file"`
 	Timeout string   `json:"timeout,omitempty" yaml:"timeout"`
 }
 
-// includeSpec is one include of kind.yaml.
+// includeSpec is one include of recipe.yaml.
 type includeSpec struct {
-	Kind string            `json:"kind"           yaml:"kind"`
-	At   string            `json:"at,omitempty"   yaml:"at"`
-	Each string            `json:"each,omitempty" yaml:"each"`
-	If   string            `json:"if,omitempty"   yaml:"if"`
-	With map[string]string `json:"with,omitempty" yaml:"with"`
+	Recipe string            `json:"recipe"           yaml:"recipe"`
+	At     string            `json:"at,omitempty"   yaml:"at"`
+	Each   string            `json:"each,omitempty" yaml:"each"`
+	If     string            `json:"if,omitempty"   yaml:"if"`
+	With   map[string]string `json:"with,omitempty" yaml:"with"`
 }
 
-// paramType gives the type of a parameter, string when kind.yaml gives none.
+// paramType gives the type of a parameter, string when recipe.yaml gives none.
 func (spec paramSpec) paramType() string {
 	if spec.Type == "" {
 		return typeString
@@ -295,16 +295,16 @@ func (spec paramSpec) paramType() string {
 	return spec.Type
 }
 
-// loadKind gives the kind named name, reading and checking its kind.yaml the first time.
-func (current *project) loadKind(name string) (*kind, []string) {
-	if loaded, found := current.kinds[name]; found {
+// loadRecipe gives the recipe named name, reading and checking its recipe.yaml the first time.
+func (current *project) loadRecipe(name string) (*recipe, []string) {
+	if loaded, found := current.recipes[name]; found {
 		return loaded, nil
 	}
-	sourceName, kindName := splitKindName(name)
-	if kindName == "." || strings.HasPrefix(name, sourceKindSep) || !filepath.IsLocal(kindName) || strings.ContainsAny(kindName, `/\`) {
-		return nil, []string{current.unknownKind(name)}
+	sourceName, recipeName := splitRecipeName(name)
+	if recipeName == "." || strings.HasPrefix(name, sourceRecipeSep) || !filepath.IsLocal(recipeName) || strings.ContainsAny(recipeName, `/\`) {
+		return nil, []string{current.unknownRecipe(name)}
 	}
-	files, directory := current.files, kindsDisplay()+"/"+kindName
+	files, directory := current.files, recipesDisplay()+"/"+recipeName
 	displayPath := directory + "/" + manifestFile
 	partials := current.partials
 	if sourceName == "" && current.missing {
@@ -312,31 +312,31 @@ func (current *project) loadKind(name string) (*kind, []string) {
 	}
 	if sourceName != "" {
 		var refusals []string
-		if files, displayPath, partials, refusals = current.sourceKindPlace(sourceName, kindName); len(refusals) > 0 {
+		if files, displayPath, partials, refusals = current.sourceRecipePlace(sourceName, recipeName); len(refusals) > 0 {
 			return nil, refusals
 		}
 	}
 	source, err := fs.ReadFile(files, directory+"/"+manifestFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		if info, statErr := fs.Stat(files, directory); statErr == nil && info.IsDir() {
-			return nil, []string{fmt.Sprintf(msgKindWithoutManifest, name, displayPath)}
+			return nil, []string{fmt.Sprintf(msgRecipeWithoutManifest, name, displayPath)}
 		}
-		return nil, []string{current.unknownKind(name)}
+		return nil, []string{current.unknownRecipe(name)}
 	}
 	if err != nil {
 		return nil, []string{fmt.Sprintf(msgFileUnreadable, displayPath, err.Error())}
 	}
 
-	loaded := &kind{name: name, source: sourceName, partials: partials, files: files, directory: directory, displayPath: displayPath}
+	loaded := &recipe{name: name, source: sourceName, partials: partials, files: files, directory: directory, displayPath: displayPath}
 	if refusals := loaded.parse(source); len(refusals) > 0 {
 		return nil, refusals
 	}
-	current.kinds[name] = loaded
+	current.recipes[name] = loaded
 	return loaded, nil
 }
 
-// parse decodes kind.yaml from source into the kind and validates it.
-func (loaded *kind) parse(source []byte) []string {
+// parse decodes recipe.yaml from source into the recipe and validates it.
+func (loaded *recipe) parse(source []byte) []string {
 	if refusals := decodeStrict(loaded.displayPath, source, &loaded.manifest); len(refusals) > 0 {
 		return refusals
 	}
@@ -349,9 +349,9 @@ func (loaded *kind) parse(source []byte) []string {
 	return loaded.validate()
 }
 
-// keysInOrder gives the keys of the mapping at field of kind.yaml in the order they are written,
+// keysInOrder gives the keys of the mapping at field of recipe.yaml in the order they are written,
 // or sorted when the order cannot be read.
-func (loaded *kind) keysInOrder(field string, sorted []string) []string {
+func (loaded *recipe) keysInOrder(field string, sorted []string) []string {
 	mapping := loaded.node(field)
 	if mapping == nil || mapping.Kind != yaml.MappingNode {
 		return sorted
@@ -363,8 +363,8 @@ func (loaded *kind) keysInOrder(field string, sorted []string) []string {
 	return keys
 }
 
-// node gives the node of kind.yaml at the path of mapping keys and sequence indexes, or nil.
-func (loaded *kind) node(path ...any) *yaml.Node {
+// node gives the node of recipe.yaml at the path of mapping keys and sequence indexes, or nil.
+func (loaded *recipe) node(path ...any) *yaml.Node {
 	current := loaded.lines
 	for _, step := range path {
 		if current == nil {
@@ -392,8 +392,8 @@ func (loaded *kind) node(path ...any) *yaml.Node {
 }
 
 // at gives the position "path:line" of the field at path, the line of its key when the path ends
-// in one, or the path alone when kind.yaml has no such field.
-func (loaded *kind) at(path ...any) string {
+// in one, or the path alone when recipe.yaml has no such field.
+func (loaded *recipe) at(path ...any) string {
 	found := loaded.node(path...)
 	if found == nil {
 		return loaded.displayPath
@@ -411,8 +411,8 @@ func (loaded *kind) at(path ...any) string {
 	return fmt.Sprintf("%s:%d", loaded.displayPath, line)
 }
 
-// validate checks what kind.yaml declares, before any value is given.
-func (loaded *kind) validate() []string {
+// validate checks what recipe.yaml declares, before any value is given.
+func (loaded *recipe) validate() []string {
 	var refusals []string
 	for _, name := range loaded.paramOrder {
 		spec := loaded.manifest.Params[name]
@@ -462,8 +462,8 @@ func (loaded *kind) validate() []string {
 
 	for index, include := range loaded.manifest.Include {
 		position := loaded.at("include", index)
-		if include.Kind == "" {
-			refusals = append(refusals, fmt.Sprintf(msgIncludeWithoutKind, position))
+		if include.Recipe == "" {
+			refusals = append(refusals, fmt.Sprintf(msgIncludeWithoutRecipe, position))
 		}
 		if include.Each != "" {
 			// A list parameter, a data, or a field of a data: spec.ops.
@@ -507,9 +507,9 @@ func (loaded *kind) validate() []string {
 	return refusals
 }
 
-// validateInserts checks inserts of kind.yaml: each an anchor of an insert template of the kind,
+// validateInserts checks inserts of recipe.yaml: each an anchor of an insert template of the recipe,
 // when its templates can be read, with a mode stc knows.
-func (loaded *kind) validateInserts() []string {
+func (loaded *recipe) validateInserts() []string {
 	var anchors []string
 	if loaded.files != nil {
 		templatePaths, err := listTemplates(loaded.files, loaded.directory)
@@ -535,9 +535,9 @@ func (loaded *kind) validateInserts() []string {
 	return refusals
 }
 
-// validateData checks the data of kind.yaml: names, one source each, templates that parse and a
+// validateData checks the data of recipe.yaml: names, one source each, templates that parse and a
 // timeout that is a duration.
-func (loaded *kind) validateData() []string {
+func (loaded *recipe) validateData() []string {
 	var refusals []string
 	for _, name := range loaded.dataOrder {
 		spec := loaded.manifest.Data[name]

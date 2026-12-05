@@ -1,22 +1,22 @@
 package app
 
-// kindSchema is the JSON Schema of kind.yaml, printed by stc schema kind. It describes what
-// loadKind accepts; the checks that need more than a schema, such as a default that is not one of
+// recipeSchema is the JSON Schema of recipe.yaml, printed by stc schema recipe. It describes what
+// loadRecipe accepts; the checks that need more than a schema, such as a default that is not one of
 // the choices, are refusals of stc.
-const kindSchema = `{
+const recipeSchema = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "stc kind.yaml",
-  "description": "A kind of stc: the parameters, includes, next text and examples of the templates in its directory.",
+  "title": "stc recipe.yaml",
+  "description": "A recipe of stc: the parameters, includes, next text and examples of the templates in its directory.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "description": {
       "type": "string",
-      "description": "What the kind adds to a project; the first line is shown by stc list."
+      "description": "What the recipe adds to a project; the first line is shown by stc list."
     },
     "params": {
       "type": "object",
-      "description": "The parameters of the kind, given as name=value on the command line or in with of an include.",
+      "description": "The parameters of the recipe, given as name=value on the command line or in with of an include.",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$", "not": { "enum": ["project", "item", "index", "at"] } },
       "additionalProperties": {
         "type": "object",
@@ -46,7 +46,7 @@ const kindSchema = `{
     },
     "data": {
       "type": "object",
-      "description": "Values read when the kind is applied, in order: the JSON or YAML output of a command, or a file. A data is {{.<name>}} in templates and in include fields.",
+      "description": "Values read when the recipe is applied, in order: the JSON or YAML output of a command, or a file. A data is {{.<name>}} in templates and in include fields.",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$", "not": { "enum": ["project", "item", "index"] } },
       "additionalProperties": {
         "type": "object",
@@ -66,21 +66,21 @@ const kindSchema = `{
     },
     "include": {
       "type": "array",
-      "description": "Kinds applied with this one, in order, after its own templates.",
+      "description": "Recipes applied with this one, in order, after its own templates.",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["kind"],
+        "required": ["recipe"],
         "properties": {
-          "kind": { "type": "string", "description": "The included kind." },
-          "at": { "type": "string", "description": "Template: where the kind is applied, relative to where this kind is applied; from the project root when it starts with /." },
+          "recipe": { "type": "string", "description": "The included recipe." },
+          "at": { "type": "string", "description": "Template: where the recipe is applied, relative to where this recipe is applied; from the project root when it starts with /." },
           "each": { "type": "string", "description": "A list parameter or a data that is a list: the include is applied once per item, with {{.item}} and {{.index}}." },
           "if": { "type": "string", "description": "Template: the include is applied when it gives true." },
           "with": {
             "type": "object",
             "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
             "additionalProperties": { "type": "string" },
-            "description": "Templates: the parameters the included kind gets."
+            "description": "Templates: the parameters the included recipe gets."
           }
         }
       }
@@ -99,7 +99,7 @@ const kindSchema = `{
             "items": { "type": "string" },
             "description": "Templates: the command and its arguments; a command with a / is from the project root."
           },
-          "dir": { "type": "string", "description": "Template: the directory it runs in, relative to where the kind is applied." },
+          "dir": { "type": "string", "description": "Template: the directory it runs in, relative to where the recipe is applied." },
           "timeout": { "type": "string", "description": "How long the command may run, such as 5m; 10m by default." }
         }
       }
@@ -110,7 +110,7 @@ const kindSchema = `{
       "items": { "type": "string", "minLength": 1, "pattern": "^\\S+$" },
       "minItems": 2,
       "maxItems": 2,
-      "description": "The delimiters of the text of the templates instead of {{ and }}, such as [\"[[\", \"]]\"], for files that have {{ of their own. Paths, kind.yaml and partials keep {{ and }}."
+      "description": "The delimiters of the text of the templates instead of {{ and }}, such as [\"[[\", \"]]\"], for files that have {{ of their own. Paths, recipe.yaml and partials keep {{ and }}."
     },
     "inserts": {
       "type": "object",
@@ -146,7 +146,7 @@ const configSchema = `{
     },
     "sources": {
       "type": "object",
-      "description": "Repositories of kinds shared by projects; their kinds are <source>/<kind>. stc fetch pins each in .stc/sources.lock.",
+      "description": "Repositories of recipes shared by projects; their recipes are <source>/<recipe>. stc fetch pins each in .stc/sources.lock.",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
       "additionalProperties": {
         "type": "object",
@@ -155,13 +155,13 @@ const configSchema = `{
         "properties": {
           "git": { "type": "string", "description": "The URL git fetches the repository from." },
           "ref": { "type": "string", "description": "A tag, a branch or a commit." },
-          "trust": { "type": "boolean", "description": "Its kinds may run data and after commands; without it they only create and insert." }
+          "trust": { "type": "boolean", "description": "Its recipes may run data and after commands; without it they only create and insert." }
         }
       }
     },
     "check": {
       "type": "array",
-      "description": "Commands stc check runs with each example applied in a copy of the project, after its after commands: the output of the kinds must build.",
+      "description": "Commands stc check runs with each example applied in a copy of the project, after its after commands: the output of the recipes must build.",
       "items": {
         "type": "object",
         "additionalProperties": false,

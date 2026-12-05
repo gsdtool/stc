@@ -6,49 +6,49 @@ import (
 	"testing/fstest"
 )
 
-// builtinList is what stc list prints of the built-in kinds, after the kinds of the project.
+// builtinList is what stc list prints of the built-in recipes, after the recipes of the project.
 const builtinList = `stc/config    the config.yaml of the project, with places for stc/value and stc/source
 stc/guide     .stc/AGENTS.md, how to work with stc in the project, and .stc/CLAUDE.md that imports it
 stc/init      starts stc in a project: stc/config and stc/guide
-stc/insert    a new insert template of a kind, which adds text above a stc:<anchor> line
-stc/kind      a new kind: its kind.yaml and its first template
-stc/partial   a new partial, a template every kind of the project can use
-stc/source    a new source of config.yaml, a git repository of kinds to use as <source>/<kind>
-stc/template  a new template of a kind, which creates one more file
+stc/insert    a new insert template of a recipe, which adds text above a stc:<anchor> line
+stc/partial   a new partial, a template every recipe of the project can use
+stc/recipe    a new recipe: its recipe.yaml and its first template
+stc/source    a new source of config.yaml, a git repository of recipes to use as <source>/<recipe>
+stc/template  a new template of a recipe, which creates one more file
 stc/value     a new value of config.yaml, which every template sees as {{.project.<key>}}
 `
 
-// Without .stc/, the built-in kinds work in the current directory: stc/kind starts the project
-// with a kind that stc check plans and stc new applies once its template has text.
-func TestStc_Builtin_KindStartsProject(test *testing.T) {
+// Without .stc/, the built-in recipes work in the current directory: stc/recipe starts the project
+// with a recipe that stc check plans and stc new applies once its template has text.
+func TestStc_Builtin_RecipeStartsProject(test *testing.T) {
 	test.Parallel()
 	// Arrange
 	fixture := newFixture(test, fstest.MapFS{})
 
 	// Act
 	listed := fixture.run("list")
-	created := fixture.run("new", "stc/kind", "name=Handler", "file=notes/{{snake .name}}.md")
+	created := fixture.run("new", "stc/recipe", "name=Handler", "file=notes/{{snake .name}}.md")
 	checked := fixture.run("check")
-	fixture.write(".stc/kinds/handler/notes/{{snake .name}}.md.tmpl", "# {{Camel .name}}\n")
+	fixture.write(".stc/recipes/handler/notes/{{snake .name}}.md.tmpl", "# {{Camel .name}}\n")
 	applied := fixture.run("new", "handler", "name=create_order")
-	again := fixture.run("new", "stc/kind", "name=handler")
+	again := fixture.run("new", "stc/recipe", "name=handler")
 
 	// Assert
 	if want := (outcome{stdout: builtinList}); listed != want {
 		test.Errorf("list = %+v, want %+v", listed, want)
 	}
-	want := outcome{stdout: "created .stc/kinds/handler/kind.yaml\ncreated .stc/kinds/handler/notes/{{snake .name}}.md.tmpl\n\n" +
-		"stc/kind:\n  Write the text of .stc/kinds/handler/notes/{{snake .name}}.md.tmpl, then try it:\n" +
-		"    stc new handler name=example -dry-run -diff\n  stc check plans the example of .stc/kinds/handler/kind.yaml.\n"}
+	want := outcome{stdout: "created .stc/recipes/handler/notes/{{snake .name}}.md.tmpl\ncreated .stc/recipes/handler/recipe.yaml\n\n" +
+		"stc/recipe:\n  Write the text of .stc/recipes/handler/notes/{{snake .name}}.md.tmpl, then try it:\n" +
+		"    stc new handler name=example -dry-run -diff\n  stc check plans the example of .stc/recipes/handler/recipe.yaml.\n"}
 	if created != want {
-		test.Errorf("new stc/kind = %+v, want %+v", created, want)
+		test.Errorf("new stc/recipe = %+v, want %+v", created, want)
 	}
-	wantManifest := "# The recipe of stc new handler; stc schema kind gives every field.\ndescription: TODO what handler makes\n" +
+	wantManifest := "# The recipe of stc new handler; stc schema recipe gives every field.\ndescription: TODO what handler makes\n" +
 		"params:\n  name:\n    help: the name of the new handler\n    type: words\nexamples:\n  - name: example\n"
-	if got := fixture.read(".stc/kinds/handler/kind.yaml"); got != wantManifest {
-		test.Errorf("kind.yaml = %q, want %q", got, wantManifest)
+	if got := fixture.read(".stc/recipes/handler/recipe.yaml"); got != wantManifest {
+		test.Errorf("recipe.yaml = %q, want %q", got, wantManifest)
 	}
-	if want := (outcome{stdout: "checked 1 kind and 1 example\n"}); checked != want {
+	if want := (outcome{stdout: "checked 1 recipe and 1 example\n"}); checked != want {
 		test.Errorf("check = %+v, want %+v", checked, want)
 	}
 	if want := (outcome{stdout: "created notes/create_order.md\n"}); applied != want {
@@ -57,8 +57,8 @@ func TestStc_Builtin_KindStartsProject(test *testing.T) {
 	if got := fixture.read("notes/create_order.md"); got != "# CreateOrder\n" {
 		test.Errorf("create_order.md = %q, want %q", got, "# CreateOrder\n")
 	}
-	if again.code != 1 || !strings.Contains(again.stderr, `gives ".stc/kinds/handler/kind.yaml", which already exists`) {
-		test.Errorf("second new stc/kind = %+v, want the refusal of the existing kind.yaml", again)
+	if again.code != 1 || !strings.Contains(again.stderr, `gives ".stc/recipes/handler/recipe.yaml", which already exists`) {
+		test.Errorf("second new stc/recipe = %+v, want the refusal of the existing recipe.yaml", again)
 	}
 }
 
@@ -67,12 +67,12 @@ func TestStc_Builtin_KindStartsProject(test *testing.T) {
 func TestStc_Builtin_ConfigTakesValuesAndSources(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK(nameParam, map[string]string{"out.txt.tmpl": "{{.project.module_path}}\n"}))
+	fixture := newFixture(test, recipeK(nameParam, map[string]string{"out.txt.tmpl": "{{.project.module_path}}\n"}))
 
 	// Act
 	configured := fixture.run("new", "stc/config")
 	valued := fixture.run("new", "stc/value", "key=module_path", "value=example.com/shop")
-	sourced := fixture.run("new", "stc/source", "name=acme", "git=https://example.com/kinds", "ref=v1", "trust=true")
+	sourced := fixture.run("new", "stc/source", "name=acme", "git=https://example.com/recipes", "ref=v1", "trust=true")
 	applied := fixture.run("new", "k", "name=a")
 	used := fixture.run("new", "acme/module", "name=a")
 
@@ -83,7 +83,7 @@ func TestStc_Builtin_ConfigTakesValuesAndSources(test *testing.T) {
 	if want := (outcome{stdout: "updated .stc/config.yaml\n\nstc/value:\n  Templates now have {{.project.module_path}}.\n"}); valued != want {
 		test.Errorf("new stc/value = %+v, want %+v", valued, want)
 	}
-	if want := (outcome{stdout: "updated .stc/config.yaml\n\nstc/source:\n  Run stc fetch, then stc list shows the kinds of acme.\n"}); sourced != want {
+	if want := (outcome{stdout: "updated .stc/config.yaml\n\nstc/source:\n  Run stc fetch, then stc list shows the recipes of acme.\n"}); sourced != want {
 		test.Errorf("new stc/source = %+v, want %+v", sourced, want)
 	}
 	wantConfig := `# The configuration of stc in this project; stc schema config gives every field.
@@ -93,10 +93,10 @@ values:
   module_path: "example.com/shop"
   # stc:values
 
-# Repositories of kinds shared by projects: stc new stc/source adds one, stc fetch fetches them.
+# Repositories of recipes shared by projects: stc new stc/source adds one, stc fetch fetches them.
 sources:
   acme:
-    git: "https://example.com/kinds"
+    git: "https://example.com/recipes"
     ref: "v1"
     trust: true
   # stc:sources
@@ -127,13 +127,13 @@ func TestStc_Builtin_InitWritesConfigAndGuide(test *testing.T) {
 	again := fixture.run("new", "stc/init")
 
 	// Assert
-	if !strings.HasPrefix(started.stdout, "created .stc/AGENTS.md\ncreated .stc/CLAUDE.md\ncreated .stc/config.yaml\n\nstc/init:\n  Start a kind with stc new stc/kind name=<kind>.\n\nstc/init > stc/config:\n") || started.code != 0 {
+	if !strings.HasPrefix(started.stdout, "created .stc/AGENTS.md\ncreated .stc/CLAUDE.md\ncreated .stc/config.yaml\n\nstc/init:\n  Start a recipe with stc new stc/recipe name=<recipe>.\n\nstc/init > stc/config:\n") || started.code != 0 {
 		test.Errorf("new stc/init = %+v, want the three files and the next texts", started)
 	}
 	if got := fixture.read(".stc/CLAUDE.md"); got != "@AGENTS.md\n" {
 		test.Errorf("CLAUDE.md = %q, want the import of AGENTS.md", got)
 	}
-	if got := fixture.read(".stc/AGENTS.md"); !strings.Contains(got, "stc new <kind> key=value ... -dry-run -diff") || !strings.Contains(got, "internal/{{snake .name}}.go.tmpl") {
+	if got := fixture.read(".stc/AGENTS.md"); !strings.Contains(got, "stc new <recipe> key=value ... -dry-run -diff") || !strings.Contains(got, "internal/{{snake .name}}.go.tmpl") {
 		test.Errorf("AGENTS.md = %q, want the guide with its templates kept", got)
 	}
 	if again.code != 1 || strings.Count(again.stderr, "already exists") != 3 {
@@ -141,24 +141,24 @@ func TestStc_Builtin_InitWritesConfigAndGuide(test *testing.T) {
 	}
 }
 
-// stc/template, stc/insert and stc/partial add templates to a kind and partials to the project, each
+// stc/template, stc/insert and stc/partial add templates to a recipe and partials to the project, each
 // named as stc reads it.
 func TestStc_Builtin_TemplatesInsertsAndPartials(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+	fixture := newFixture(test, recipeK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
 
 	// Act
-	templated := fixture.run("new", "stc/template", "kind=k", "file=b/{{snake .name}}.txt")
-	inserted := fixture.run("new", "stc/insert", "kind=k", "file=routes.go", "anchor=routes")
+	templated := fixture.run("new", "stc/template", "recipe=k", "file=b/{{snake .name}}.txt")
+	inserted := fixture.run("new", "stc/insert", "recipe=k", "file=routes.go", "anchor=routes")
 	partial := fixture.run("new", "stc/partial", "name=go/header")
 
 	// Assert
-	if want := (outcome{stdout: "created .stc/kinds/k/b/{{snake .name}}.txt.tmpl\n\nstc/template:\n  Write the text of .stc/kinds/k/b/{{snake .name}}.txt.tmpl.\n"}); templated != want {
+	if want := (outcome{stdout: "created .stc/recipes/k/b/{{snake .name}}.txt.tmpl\n\nstc/template:\n  Write the text of .stc/recipes/k/b/{{snake .name}}.txt.tmpl.\n"}); templated != want {
 		test.Errorf("new stc/template = %+v, want %+v", templated, want)
 	}
-	if want := (outcome{stdout: "created .stc/kinds/k/routes.go@routes.tmpl\n\nstc/insert:\n" +
-		"  Write the text of .stc/kinds/k/routes.go@routes.tmpl, and put a line with\n" +
+	if want := (outcome{stdout: "created .stc/recipes/k/routes.go@routes.tmpl\n\nstc/insert:\n" +
+		"  Write the text of .stc/recipes/k/routes.go@routes.tmpl, and put a line with\n" +
 		"  stc:routes into routes.go where the text goes, such as // stc:routes.\n"}); inserted != want {
 		test.Errorf("new stc/insert = %+v, want %+v", inserted, want)
 	}
@@ -171,13 +171,13 @@ func TestStc_Builtin_TemplatesInsertsAndPartials(test *testing.T) {
 	}
 }
 
-// The built-in kinds are no source of config.yaml: a source cannot take their name, stc fetch has
-// nothing to fetch for them, and without .stc/ the kinds of a project are refused.
+// The built-in recipes are no source of config.yaml: a source cannot take their name, stc fetch has
+// nothing to fetch for them, and without .stc/ the recipes of a project are refused.
 func TestStc_Builtin_Refusals(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	named := newFixture(test, fstest.MapFS{".stc/config.yaml": templateFile("sources:\n  stc:\n    git: https://example.com/kinds\n    ref: v1\n")})
-	plain := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+	named := newFixture(test, fstest.MapFS{".stc/config.yaml": templateFile("sources:\n  stc:\n    git: https://example.com/recipes\n    ref: v1\n")})
+	plain := newFixture(test, recipeK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
 	empty := newFixture(test, fstest.MapFS{})
 
 	// Act
@@ -186,7 +186,7 @@ func TestStc_Builtin_Refusals(test *testing.T) {
 	show := empty.run("show", "k")
 
 	// Assert
-	if want := (outcome{stderr: "stc: .stc/config.yaml: source \"stc\" is the name of the kinds built into stc: choose another name\n", code: 1}); listed != want {
+	if want := (outcome{stderr: "stc: .stc/config.yaml: source \"stc\" is the name of the recipes built into stc: choose another name\n", code: 1}); listed != want {
 		test.Errorf("list = %+v, want %+v", listed, want)
 	}
 	if want := (outcome{stdout: "no sources in .stc/config.yaml\n"}); fetched != want {
@@ -197,8 +197,8 @@ func TestStc_Builtin_Refusals(test *testing.T) {
 	}
 }
 
-// The built-in kinds refuse what would leave .stc/ in a state stc refuses: a value or source that
-// config.yaml cannot have, a template of a kind without kind.yaml, an anchor or path stc cannot use.
+// The built-in recipes refuse what would leave .stc/ in a state stc refuses: a value or source that
+// config.yaml cannot have, a template of a recipe without recipe.yaml, an anchor or path stc cannot use.
 func TestStc_Builtin_RefusesBrokenStcFiles(test *testing.T) {
 	test.Parallel()
 	cases := []struct {
@@ -216,18 +216,18 @@ func TestStc_Builtin_RefusesBrokenStcFiles(test *testing.T) {
 		},
 		{
 			name: "source named stc", args: []string{"stc/source", "name=stc", "git=x", "ref=y"},
-			want: `stc: as this run would write it, .stc/config.yaml: source "stc" is the name of the kinds built into stc: choose another name`,
+			want: `stc: as this run would write it, .stc/config.yaml: source "stc" is the name of the recipes built into stc: choose another name`,
 		},
 		{
 			name: "source git as an option", args: []string{"stc/source", "name=e", "git=--upload-pack=x", "ref=y"},
 			want: `stc: stc/source: parameter "git": does not match the pattern [^-].*`,
 		},
 		{
-			name: "template of no kind", args: []string{"stc/template", "kind=nokind", "file=x.txt"},
-			want: `stc: stc/template template ".stc/kinds/{{snake .kind}}/{{.file}}.tmpl.tmpl" gives ".stc/kinds/nokind/x.txt.tmpl" in .stc/kinds/nokind, which has no kind.yaml: start the kind with stc new stc/kind name=nokind`,
+			name: "template of no recipe", args: []string{"stc/template", "recipe=norecipe", "file=x.txt"},
+			want: `stc: stc/template template ".stc/recipes/{{snake .recipe}}/{{.file}}.tmpl.tmpl" gives ".stc/recipes/norecipe/x.txt.tmpl" in .stc/recipes/norecipe, which has no recipe.yaml: start the recipe with stc new stc/recipe name=norecipe`,
 		},
 		{
-			name: "anchor invalid", args: []string{"stc/insert", "kind=k", "file=a.go", "anchor=9bad"},
+			name: "anchor invalid", args: []string{"stc/insert", "recipe=k", "file=a.go", "anchor=9bad"},
 			want: `stc: stc/insert: parameter "anchor": does not match the pattern [A-Za-z][A-Za-z0-9_-]*`,
 		},
 		{
@@ -239,7 +239,7 @@ func TestStc_Builtin_RefusesBrokenStcFiles(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
+			fixture := newFixture(test, recipeK(nameParam, map[string]string{"a.txt.tmpl": "a"}))
 			fixture.run("new", "stc/config")
 			fixture.run("new", "stc/value", "key=owner", "value=A")
 			config := fixture.read(".stc/config.yaml")

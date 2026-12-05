@@ -88,17 +88,17 @@ func (current *planner) plan(top *node) (writePlan, []string) {
 
 // planNode plans the templates of a node in path order, its next, then its includes in order.
 func (current *planner) planNode(planned *node) {
-	templatePaths, err := listTemplates(planned.kind.files, planned.kind.directory)
+	templatePaths, err := listTemplates(planned.recipe.files, planned.recipe.directory)
 	if err != nil {
 		current.refusals = append(current.refusals, planned.refusal(msgTemplatesUnreadable, err.Error()))
 		return
 	}
-	if len(templatePaths) == 0 && len(planned.kind.manifest.Include) == 0 {
-		current.refusals = append(current.refusals, planned.refusal(msgKindEmpty, path.Dir(planned.kind.displayPath)))
+	if len(templatePaths) == 0 && len(planned.recipe.manifest.Include) == 0 {
+		current.refusals = append(current.refusals, planned.refusal(msgRecipeEmpty, path.Dir(planned.recipe.displayPath)))
 		return
 	}
 
-	next, problem := execute("next", "next", planned.kind.manifest.Next, planned.data, planned.kind.partials)
+	next, problem := execute("next", "next", planned.recipe.manifest.Next, planned.data, planned.recipe.partials)
 	if problem != "" {
 		current.refusals = append(current.refusals, planned.refusal("%s", problem))
 	}
@@ -144,15 +144,15 @@ func listTemplates(files fs.FS, directory string) ([]string, error) {
 // from the project root; skip says the path gives no file name, so the template gives no file.
 func (current *planner) readTemplate(planned *node, templatePath, pathTemplate string) (text, filePath string, skip bool, refusal string) {
 	subject := fmt.Sprintf("template %q", templatePath)
-	source, err := fs.ReadFile(planned.kind.files, planned.kind.directory+"/"+templatePath)
+	source, err := fs.ReadFile(planned.recipe.files, planned.recipe.directory+"/"+templatePath)
 	if err != nil {
 		return "", "", false, fmt.Sprintf(msgTemplateUnreadable, templatePath, err.Error())
 	}
-	text, problem := executeDelimited(subject, templatePath, string(source), planned.data, planned.kind.partials, planned.kind.manifest.Delims)
+	text, problem := executeDelimited(subject, templatePath, string(source), planned.data, planned.recipe.partials, planned.recipe.manifest.Delims)
 	if problem != "" {
 		return "", "", false, problem
 	}
-	relative, problem := execute(subject, templatePath, pathTemplate, planned.data, planned.kind.partials)
+	relative, problem := execute(subject, templatePath, pathTemplate, planned.data, planned.recipe.partials)
 	if problem != "" {
 		return "", "", false, problem
 	}
@@ -161,7 +161,7 @@ func (current *planner) readTemplate(planned *node, templatePath, pathTemplate s
 		return "", "", true, ""
 	}
 	if strings.Contains(relative, `\`) {
-		// A separator on Windows only: the same kind would give other files there.
+		// A separator on Windows only: the same recipe would give other files there.
 		return "", "", false, fmt.Sprintf(msgPathBackslash, subject, relative)
 	}
 	if !validOutputPath(relative) {
@@ -195,7 +195,7 @@ func (current *planner) planCreate(planned *node, templatePath string) string {
 		}
 	}
 	switch _, err := current.project.disk.Lstat(filePath); {
-	case err == nil && len(planned.kind.paramOrder) == 0:
+	case err == nil && len(planned.recipe.paramOrder) == 0:
 		return fmt.Sprintf(msgFileExistsFixed, subject, filePath)
 	case err == nil:
 		return fmt.Sprintf(msgFileExists, subject, filePath)
@@ -221,8 +221,8 @@ func (current *planner) planCreate(planned *node, templatePath string) string {
 }
 
 // checkStcFiles gives the refusals of the files of .stc/ the plan creates or updates that stc would
-// then refuse to read: a config.yaml or kind.yaml it refuses, and a template of a kind without a
-// kind.yaml. A run never leaves the project in a state that stops the next one.
+// then refuse to read: a config.yaml or recipe.yaml it refuses, and a template of a recipe without a
+// recipe.yaml. A run never leaves the project in a state that stops the next one.
 func (current *planner) checkStcFiles() []string {
 	contents := map[string][]byte{}
 	origins := map[string]string{}
@@ -233,24 +233,24 @@ func (current *planner) checkStcFiles() []string {
 		contents[filePath] = update.content
 	}
 	configPath := projectDirectory + "/" + configFile
-	kindsPrefix := kindsDisplay() + "/"
+	recipesPrefix := recipesDisplay() + "/"
 	var refusals []string
 	for _, filePath := range slices.Sorted(maps.Keys(contents)) {
 		var problems []string
-		switch kindName, rest, inKinds := strings.Cut(strings.TrimPrefix(filePath, kindsPrefix), "/"); {
+		switch recipeName, rest, inRecipes := strings.Cut(strings.TrimPrefix(filePath, recipesPrefix), "/"); {
 		case filePath == configPath:
 			_, problems = checkConfig(configPath, contents[filePath])
-		case !strings.HasPrefix(filePath, kindsPrefix) || !inKinds:
+		case !strings.HasPrefix(filePath, recipesPrefix) || !inRecipes:
 		case rest == manifestFile:
-			checked := &kind{name: kindName, displayPath: filePath}
+			checked := &recipe{name: recipeName, displayPath: filePath}
 			problems = checked.parse(contents[filePath])
 		case origins[filePath] != "":
-			manifestPath := kindsPrefix + kindName + "/" + manifestFile
+			manifestPath := recipesPrefix + recipeName + "/" + manifestFile
 			if _, planned := contents[manifestPath]; planned {
 				break
 			}
 			if _, err := fs.Stat(current.project.files, manifestPath); err != nil {
-				refusals = append(refusals, fmt.Sprintf(msgPlannedOrphan, origins[filePath], filePath, kindName, kindName))
+				refusals = append(refusals, fmt.Sprintf(msgPlannedOrphan, origins[filePath], filePath, recipeName, recipeName))
 			}
 		}
 		for _, problem := range problems {
@@ -260,14 +260,14 @@ func (current *planner) checkStcFiles() []string {
 	return refusals
 }
 
-// protectedDirectories are where a kind of a source that is not trusted writes no file: stc's own
+// protectedDirectories are where a recipe of a source that is not trusted writes no file: stc's own
 // files, where it could trust itself, and git's.
 var protectedDirectories = []string{projectDirectory, ".git"}
 
-// checkPlace gives the refusal of a kind of a source that is not trusted writing into a protected
+// checkPlace gives the refusal of a recipe of a source that is not trusted writing into a protected
 // directory, or "".
 func (current *planner) checkPlace(planned *node, subject, filePath string) string {
-	sourceName := planned.kind.source
+	sourceName := planned.recipe.source
 	if usable, known := current.project.sources[sourceName]; sourceName == "" || !known || usable.spec.Trust {
 		return ""
 	}
@@ -312,12 +312,12 @@ var templateFunctions = template.FuncMap{
 	"fail":  fail,
 }
 
-// failure is the error of {{fail}}: the text the kind gives as the reason of its refusal.
+// failure is the error of {{fail}}: the text the recipe gives as the reason of its refusal.
 type failure struct{ text string }
 
 func (failed failure) Error() string { return failed.text }
 
-// fail stops the template it is in: the run is refused with text, so a kind refuses values it
+// fail stops the template it is in: the run is refused with text, so a recipe refuses values it
 // cannot take with its own words.
 func fail(text string) (string, error) {
 	return "", failure{text: text}
@@ -329,7 +329,7 @@ func parseTemplate(name, text string, partials map[string]string) (*template.Tem
 	return parseDelimited(name, text, partials, nil)
 }
 
-// parseDelimited is parseTemplate with the delimiters of kind.yaml, nil for {{ and }}. Each partial
+// parseDelimited is parseTemplate with the delimiters of recipe.yaml, nil for {{ and }}. Each partial
 // keeps {{ and }}: it is parsed on its own and added to the template as a parsed tree.
 func parseDelimited(name, text string, partials map[string]string, delims []string) (*template.Template, error) {
 	parsed := template.New(name).Option("missingkey=error").Funcs(templateFunctions)
@@ -359,7 +359,7 @@ func execute(subject, name, text string, data map[string]any, partials map[strin
 	return executeDelimited(subject, name, text, data, partials, nil)
 }
 
-// executeDelimited is execute with the delimiters of kind.yaml, nil for {{ and }}.
+// executeDelimited is execute with the delimiters of recipe.yaml, nil for {{ and }}.
 func executeDelimited(subject, name, text string, data map[string]any, partials map[string]string, delims []string) (string, string) {
 	if text == "" {
 		// text/template would run a partial of the same name for an empty text.
@@ -397,7 +397,7 @@ var fieldOfError = regexp.MustCompile(` at <(\.[^>]*)>: `)
 // value is not words, or else the failure of text/template told by where it happened.
 func executionProblem(subject, name string, err error, data map[string]any) string {
 	if failed, isFailure := errors.AsType[failure](err); isFailure {
-		return fmt.Sprintf(msgFailedByKind, subject, failed.text)
+		return fmt.Sprintf(msgFailedByRecipe, subject, failed.text)
 	}
 	if _, quotedKey, found := strings.Cut(err.Error(), missingKeyText); found {
 		if key, unquoteErr := strconv.Unquote(quotedKey); unquoteErr == nil {
@@ -430,7 +430,7 @@ var executionError = regexp.MustCompile(`^template: (.*):(\d+):\d+: executing "(
 
 // failedAt gives the refusal of a template that failed while it executed: the line and the action
 // it failed at, in a partial when not in the template itself, and the reason in the words of the
-// kind's author, without the Go types text/template names.
+// recipe's author, without the Go types text/template names.
 func failedAt(subject, name string, err error) string {
 	match := executionError.FindStringSubmatch(err.Error())
 	if match == nil {
@@ -473,7 +473,7 @@ func executionReason(reason, action string) string {
 	return strings.NewReplacer("[]interface {}", "list", "map[string]interface {}", "mapping", "interface {}", "value").Replace(reason)
 }
 
-// validOutputPath says outputPath is a relative slash path that stays under where the kind is
+// validOutputPath says outputPath is a relative slash path that stays under where the recipe is
 // applied, without empty elements, in UTF-8 and without control characters.
 func validOutputPath(outputPath string) bool {
 	parts := strings.Split(outputPath, "/")

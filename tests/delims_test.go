@@ -1,18 +1,18 @@
 package stc_test
 
-// Tests of delims: other delimiters for the text of the templates of a kind, for files that have
+// Tests of delims: other delimiters for the text of the templates of a recipe, for files that have
 // {{ of their own.
 
 import (
 	"testing"
 )
 
-// With delims, the text of the templates of the kind uses them, and {{ in it is text; template
-// paths and partials keep {{ and }}, and stc check parses the text with the kind's delimiters.
+// With delims, the text of the templates of the recipe uses them, and {{ in it is text; template
+// paths and partials keep {{ and }}, and stc check parses the text with the recipe's delimiters.
 func TestStc_Delims_TextUsesThem(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	files := kindK(nameParam+"delims: ['[[', ']]']\n", map[string]string{
+	files := recipeK(nameParam+"delims: ['[[', ']]']\n", map[string]string{
 		"{{snake .name}}.yml.tmpl": "[[template \"header\" .]]name: [[.name]]\nrun: echo ${{ secrets.TOKEN }}\n# stc:steps\n",
 		"ci.yml@jobs.tmpl":         "- [[.name]]: ${{ matrix.os }}\n",
 	})
@@ -45,14 +45,14 @@ func TestStc_Delims_InvalidRefused(test *testing.T) {
 	test.Parallel()
 	for _, delims := range []string{"['[[']", "['[[', '[[']", "['', ']]']", "['[ [', ']]']"} {
 		// Arrange
-		fixture := newFixture(test, kindK(nameParam+"delims: "+delims+"\n", map[string]string{"a.tmpl": "a"}))
+		fixture := newFixture(test, recipeK(nameParam+"delims: "+delims+"\n", map[string]string{"a.tmpl": "a"}))
 		before := fixture.snapshot()
 
 		// Act
 		result := fixture.run("new", "k", "name=x")
 
 		// Assert
-		want := outcome{stderr: "stc: .stc/kinds/k/kind.yaml:3: delims must be two different delimiters without spaces, for example [\"[[\", \"]]\"]\n", code: 1}
+		want := outcome{stderr: "stc: .stc/recipes/k/recipe.yaml:3: delims must be two different delimiters without spaces, for example [\"[[\", \"]]\"]\n", code: 1}
 		if result != want {
 			test.Errorf("delims %s: new = %+v, want %+v", delims, result, want)
 		}

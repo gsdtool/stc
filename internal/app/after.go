@@ -13,11 +13,11 @@ import (
 	"time"
 )
 
-// defaultAfterTimeout is how long an after command may run when kind.yaml gives no timeout: long
+// defaultAfterTimeout is how long an after command may run when recipe.yaml gives no timeout: long
 // enough for installing packages.
 const defaultAfterTimeout = 10 * time.Minute
 
-// afterSpec is one command of after in kind.yaml, run after a successful write.
+// afterSpec is one command of after in recipe.yaml, run after a successful write.
 type afterSpec struct {
 	Run     []string `json:"run"               yaml:"run"`
 	Dir     string   `json:"dir,omitempty"     yaml:"dir"`
@@ -28,7 +28,7 @@ type afterSpec struct {
 type plannedCommand struct {
 	args    []string
 	dir     string // slash path from the project root it runs in
-	at      string // where its kind is applied, for STC_AT
+	at      string // where its recipe is applied, for STC_AT
 	timeout time.Duration
 }
 
@@ -50,9 +50,9 @@ func (command plannedCommand) key() string {
 	return command.dir + "\x00" + strings.Join(command.args, "\x00")
 }
 
-// validateAfter checks the after commands of kind.yaml: a run, templates that parse and a timeout
+// validateAfter checks the after commands of recipe.yaml: a run, templates that parse and a timeout
 // that is a duration.
-func (loaded *kind) validateAfter() []string {
+func (loaded *recipe) validateAfter() []string {
 	var refusals []string
 	for index, spec := range loaded.manifest.After {
 		position := loaded.at("after", index)
@@ -77,12 +77,12 @@ func (loaded *kind) validateAfter() []string {
 
 // planAfter executes the after commands of a node, or gives the refusal of each that fails.
 func (current *planner) planAfter(planned *node) {
-	for index, spec := range planned.kind.manifest.After {
+	for index, spec := range planned.recipe.manifest.After {
 		number := index + 1
 		command := plannedCommand{dir: planned.base, at: planned.base, timeout: defaultAfterTimeout}
 		failed := false
 		for _, text := range spec.Run {
-			arg, problem := execute(fmt.Sprintf("after %d run", number), "after", text, planned.data, planned.kind.partials)
+			arg, problem := execute(fmt.Sprintf("after %d run", number), "after", text, planned.data, planned.recipe.partials)
 			if problem != "" {
 				current.refusals = append(current.refusals, planned.refusal("%s", problem))
 				failed = true
@@ -94,7 +94,7 @@ func (current *planner) planAfter(planned *node) {
 			continue
 		}
 		if spec.Dir != "" {
-			dir, problem := execute(fmt.Sprintf("after %d dir", number), "after", spec.Dir, planned.data, planned.kind.partials)
+			dir, problem := execute(fmt.Sprintf("after %d dir", number), "after", spec.Dir, planned.data, planned.recipe.partials)
 			switch {
 			case problem != "":
 				current.refusals = append(current.refusals, planned.refusal("%s", problem))

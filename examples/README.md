@@ -1,11 +1,11 @@
 # Examples
 
-Two projects with their kinds in `.stc/`, each ready to try on a copy. Both are tested: the tests
+Two projects with their recipes in `.stc/`, each ready to try on a copy. Both are tested: the tests
 in `tests/example_test.go` run these commands and build what they add.
 
 ## greeter: the basics
 
-`greeter/` is a small Go program with one command and two kinds:
+`greeter/` is a small Go program with one command and two recipes:
 
 - `command` adds a command: `{{snake .name}}.go.tmpl` creates its file, and
   `commands.go@commands.tmpl` registers it above the `// stc:commands` line of `commands.go`. After
@@ -22,7 +22,7 @@ go run . wave
 
 ## shop: a service built from recipes
 
-`shop/` is an HTTP service whose modules, entities and routes all come from three kinds:
+`shop/` is an HTTP service whose modules, entities and routes all come from three recipes:
 
 ```text
 shop/
@@ -32,7 +32,7 @@ shop/
   .stc/
     config.yaml                module_path and owner, {{.project.*}} in every template
     partials/go/copyright.tmpl the header of every generated Go file
-    kinds/
+    recipes/
       module/                  a package; includes http if http, and entity for each entity
       http/                    the module's http.go with Mount and // stc:routes
       entity/                  a struct from its schema, a handler, its route in http.go
@@ -42,14 +42,14 @@ What each part shows:
 
 | Feature | Where |
 |---|---|
-| typed parameters: `words`, `list`, `bool` with defaults | `module/kind.yaml` |
+| typed parameters: `words`, `list`, `bool` with defaults | `module/recipe.yaml` |
 | `include` with `if`, `each`, `at`, `with` | `module` includes `http` and `entity` |
 | inserts into a file the same run creates | `entity` adds its route to the `http.go` that `http` just created |
 | conditional files and inserts | `{{if .http}}main.go{{end}}@mounts.tmpl`, `{{if .http}}{{snake .name}}_http.go{{end}}.tmpl` |
 | `data` from a file | `entity` reads `schemas/{{snake .name}}.yaml` and ranges over the fields |
 | partials and project values | `{{template "go/copyright" .}}` with `{{.project.owner}}` |
 | `after` commands | `module` runs `go vet ./...` once the files are written |
-| `examples`, `at` in an example | every kind; `stc check` plans them all |
+| `examples`, `at` in an example | every recipe; `stc check` plans them all |
 | expected output | `.stc/expected/`: `stc check` compares every example with it |
 | check commands | `config.yaml`: `stc check` builds the project with each example applied |
 
@@ -97,7 +97,7 @@ type Invoice struct {
 }
 ```
 
-Later, the same `entity` kind adds one more entity to the module on its own, its route included:
+Later, the same `entity` recipe adds one more entity to the module on its own, its route included:
 
 ```sh
 stc new entity -at internal/billing name=refund module=billing http=true

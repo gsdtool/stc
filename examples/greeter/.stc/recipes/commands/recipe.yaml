@@ -1,0 +1,15 @@
+description: Several commands of greeter at once
+
+params:
+  names:
+    help: command names, comma-separated
+    type: list
+
+include:
+  - recipe: command
+    each: names
+    with:
+      name: "{{.item}}"
+
+examples:
+  - names: say_goodbye,wave

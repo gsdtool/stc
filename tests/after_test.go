@@ -10,14 +10,14 @@ import (
 	"testing/fstest"
 )
 
-// afterProject is a project whose kind a includes b for each of its names, all applied at the
+// afterProject is a project whose recipe a includes b for each of its names, all applied at the
 // project root; a runs the data helper after the write, and each b what bAfter says.
 func afterProject(bAfter string) fstest.MapFS {
-	files := withKind(fstest.MapFS{}, "a", fmt.Sprintf(`params:
+	files := withRecipe(fstest.MapFS{}, "a", fmt.Sprintf(`params:
   names:
     type: list
 include:
-  - kind: b
+  - recipe: b
     each: names
     with:
       name: "{{.item}}"
@@ -25,11 +25,11 @@ after:
   - run: %s
 next: Done.
 `, helperRun("print", "a-ran ")), map[string]string{"a.txt.tmpl": "a"})
-	return withKind(files, "b", nameParam+"after:\n"+bAfter, map[string]string{"{{.name}}.txt.tmpl": "b"})
+	return withRecipe(files, "b", nameParam+"after:\n"+bAfter, map[string]string{"{{.name}}.txt.tmpl": "b"})
 }
 
 // The commands run after the files are written, in plan order, each once — b's print, the same for
-// both items, runs once — in the directory of the kind or dir; their output goes to stderr, so
+// both items, runs once — in the directory of the recipe or dir; their output goes to stderr, so
 // stdout stays the report.
 func TestStc_After_RunsOnceEachInPlanOrder(test *testing.T) {
 	test.Parallel()
@@ -96,7 +96,7 @@ func TestStc_After_FailureKeepsFilesExitsThree(test *testing.T) {
 	}
 }
 
-// -dry-run shows the commands under their kind, and runs none.
+// -dry-run shows the commands under their recipe, and runs none.
 func TestStc_After_DryRunShowsCommands(test *testing.T) {
 	test.Parallel()
 	// Arrange
@@ -118,16 +118,16 @@ func TestStc_After_DryRunShowsCommands(test *testing.T) {
 func TestStc_After_Refusal(test *testing.T) {
 	test.Parallel()
 	cases := []struct{ name, after, want string }{
-		{name: "no run", after: "  - dir: x\n", want: `stc: .stc/kinds/k/kind.yaml:4: after 1 has no run: add run: [<command>, <argument>...]`},
-		{name: "timeout", after: "  - run: [a]\n    timeout: soon\n", want: `stc: .stc/kinds/k/kind.yaml:5: after 1: timeout "soon" is not a positive duration such as 5m`},
-		{name: "dir outside", after: "  - run: [a]\n    dir: ../x\n", want: `stc: k: after 1: dir gives a path outside the place the kind is applied: a path must be relative, without .. and empty parts`},
-		{name: "run uses a key without value", after: "  - run: ['{{.zzz}}']\n", want: `stc: k: after 1 run uses "zzz", which is neither a parameter of the kind nor a value of config.yaml`},
+		{name: "no run", after: "  - dir: x\n", want: `stc: .stc/recipes/k/recipe.yaml:4: after 1 has no run: add run: [<command>, <argument>...]`},
+		{name: "timeout", after: "  - run: [a]\n    timeout: soon\n", want: `stc: .stc/recipes/k/recipe.yaml:5: after 1: timeout "soon" is not a positive duration such as 5m`},
+		{name: "dir outside", after: "  - run: [a]\n    dir: ../x\n", want: `stc: k: after 1: dir gives a path outside the place the recipe is applied: a path must be relative, without .. and empty parts`},
+		{name: "run uses a key without value", after: "  - run: ['{{.zzz}}']\n", want: `stc: k: after 1 run uses "zzz", which is neither a parameter of the recipe nor a value of config.yaml`},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK(nameParam+"after:\n"+testCase.after, map[string]string{"a.txt.tmpl": "a"}))
+			fixture := newFixture(test, recipeK(nameParam+"after:\n"+testCase.after, map[string]string{"a.txt.tmpl": "a"}))
 			before := fixture.snapshot()
 
 			// Act

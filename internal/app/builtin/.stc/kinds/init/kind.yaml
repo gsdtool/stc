@@ -1,8 +1,0 @@
-description: |-
-  starts stc in a project: stc/config and stc/guide
-include:
-  - kind: config
-  - kind: guide
-examples:
-  - {}
-next: Start a kind with stc new stc/kind name=<kind>.

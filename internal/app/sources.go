@@ -22,16 +22,16 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// A source is a repository of kinds shared by projects: itself a project, with .stc/kinds/ and
+// A source is a repository of recipes shared by projects: itself a project, with .stc/recipes/ and
 // .stc/partials/. config.yaml names each source with its git URL and ref; stc fetch resolves the
 // ref to a commit, keeps the files in the cache by commit and writes the commits to
 // .stc/sources.lock. Every other command uses the lock and the cache only, never the network.
 const (
-	lockFile       = "sources.lock"
-	envCache       = "STC_CACHE"
-	fetchTimeout   = 5 * time.Minute
-	sourceKindSep  = "/"
-	lockFileHeader = "# Written by stc fetch: the commit of each source. Commit this file.\n"
+	lockFile        = "sources.lock"
+	envCache        = "STC_CACHE"
+	fetchTimeout    = 5 * time.Minute
+	sourceRecipeSep = "/"
+	lockFileHeader  = "# Written by stc fetch: the commit of each source. Commit this file.\n"
 )
 
 // commitPattern is a full commit hash, SHA-1 or SHA-256: what a lock may hold, so a lock edited by
@@ -45,7 +45,7 @@ const gitProtocols = "https:ssh:git:file"
 type sourceSpec struct {
 	Git   string `yaml:"git"`
 	Ref   string `yaml:"ref"`
-	Trust bool   `yaml:"trust"` // its kinds may run data and after commands
+	Trust bool   `yaml:"trust"` // its recipes may run data and after commands
 }
 
 // lockedSource is one source of sources.lock.
@@ -174,59 +174,59 @@ func (current *project) readLock() (lockDocument, string) {
 	return lock, ""
 }
 
-// splitKindName gives the source and the kind of a kind name: "acme/domain" is the kind domain of
-// the source acme; a name without / is a kind of the project.
-func splitKindName(name string) (string, string) {
-	sourceName, kindName, found := strings.Cut(name, sourceKindSep)
+// splitRecipeName gives the source and the recipe of a recipe name: "acme/domain" is the recipe domain of
+// the source acme; a name without / is a recipe of the project.
+func splitRecipeName(name string) (string, string) {
+	sourceName, recipeName, found := strings.Cut(name, sourceRecipeSep)
 	if !found {
 		return "", name
 	}
-	return sourceName, kindName
+	return sourceName, recipeName
 }
 
-// qualify gives the name of a kind an include names: inside a source, a name without / is a kind of
+// qualify gives the name of a recipe an include names: inside a source, a name without / is a recipe of
 // the same source.
-func qualify(name string, from *kind) string {
-	if from.source == "" || strings.Contains(name, sourceKindSep) {
+func qualify(name string, from *recipe) string {
+	if from.source == "" || strings.Contains(name, sourceRecipeSep) {
 		return name
 	}
-	return from.source + sourceKindSep + name
+	return from.source + sourceRecipeSep + name
 }
 
-// sourceKindNames gives the kinds of the sources a run can use, as source/kind, in name order:
+// sourceRecipeNames gives the recipes of the sources a run can use, as source/recipe, in name order:
 // of the built-in source only with builtin, else of the others.
-func (current *project) sourceKindNames(builtin bool) []string {
+func (current *project) sourceRecipeNames(builtin bool) []string {
 	var names []string
 	for _, sourceName := range slices.Sorted(maps.Keys(current.sources)) {
 		usable := current.sources[sourceName]
 		if usable.problem != "" || (sourceName == builtinSource) != builtin {
 			continue
 		}
-		for _, kindName := range kindsIn(usable.files, kindsDisplay()) {
-			names = append(names, sourceName+sourceKindSep+kindName)
+		for _, recipeName := range recipesIn(usable.files, recipesDisplay()) {
+			names = append(names, sourceName+sourceRecipeSep+recipeName)
 		}
 	}
 	return names
 }
 
-// kindsIn gives the directories of kindsDir in files that have a kind.yaml, in name order.
-func kindsIn(files fs.FS, kindsDir string) []string {
-	entries, err := fs.ReadDir(files, kindsDir)
+// recipesIn gives the directories of recipesDir in files that have a recipe.yaml, in name order.
+func recipesIn(files fs.FS, recipesDir string) []string {
+	entries, err := fs.ReadDir(files, recipesDir)
 	if err != nil {
 		return nil
 	}
 	var names []string
 	for _, entry := range entries {
-		if _, err := fs.Stat(files, kindsDir+"/"+entry.Name()+"/"+manifestFile); entry.IsDir() && err == nil {
+		if _, err := fs.Stat(files, recipesDir+"/"+entry.Name()+"/"+manifestFile); entry.IsDir() && err == nil {
 			names = append(names, entry.Name())
 		}
 	}
 	return names
 }
 
-// untrustedCommands gives a refusal per command a kind of a source runs, data run or after, when
+// untrustedCommands gives a refusal per command a recipe of a source runs, data run or after, when
 // config.yaml does not trust the source: a source that is not trusted only creates and inserts.
-func (current *project) untrustedCommands(loaded *kind) []string {
+func (current *project) untrustedCommands(loaded *recipe) []string {
 	usable, known := current.sources[loaded.source]
 	if loaded.source == "" || !known || usable.spec.Trust {
 		return nil
@@ -243,12 +243,12 @@ func (current *project) untrustedCommands(loaded *kind) []string {
 	return refusals
 }
 
-// sourceKindPlace gives the files the kind kindName of a source is in, or the refusal of a source
+// sourceRecipePlace gives the files the recipe recipeName of a source is in, or the refusal of a source
 // the run cannot use.
-func (current *project) sourceKindPlace(sourceName, kindName string) (files fs.FS, displayPath string, partials map[string]string, refusals []string) {
+func (current *project) sourceRecipePlace(sourceName, recipeName string) (files fs.FS, displayPath string, partials map[string]string, refusals []string) {
 	usable, known := current.sources[sourceName]
 	if !known {
-		return nil, "", nil, []string{current.unknownKind(sourceName + sourceKindSep + kindName)}
+		return nil, "", nil, []string{current.unknownRecipe(sourceName + sourceRecipeSep + recipeName)}
 	}
 	if usable.problem != "" {
 		return nil, "", nil, []string{usable.problem}
@@ -257,13 +257,13 @@ func (current *project) sourceKindPlace(sourceName, kindName string) (files fs.F
 		partials, partialRefusals := readPartials(usable.files)
 		if len(partialRefusals) > 0 {
 			for index, line := range partialRefusals {
-				partialRefusals[index] = strings.Replace(line, "stc: ", "stc: "+sourceName+sourceKindSep, 1)
+				partialRefusals[index] = strings.Replace(line, "stc: ", "stc: "+sourceName+sourceRecipeSep, 1)
 			}
 			return nil, "", nil, partialRefusals
 		}
 		usable.partials = partials
 	}
-	displayPath = sourceName + sourceKindSep + kindsDisplay() + "/" + kindName + "/" + manifestFile
+	displayPath = sourceName + sourceRecipeSep + recipesDisplay() + "/" + recipeName + "/" + manifestFile
 	return usable.files, displayPath, usable.partials, nil
 }
 
@@ -321,7 +321,7 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 			fetched = true
 		}
 		if problem == "" {
-			problem = checkSourceKinds(commitDir(cache, spec.Git, commit), name)
+			problem = checkSourceRecipes(commitDir(cache, spec.Git, commit), name)
 		}
 		if problem != "" {
 			refusals = append(refusals, fmt.Sprintf(msgFetchFailed, name, problem))
@@ -359,17 +359,17 @@ func runFetch(args []string, stdout, stderr io.Writer) int {
 	return exitSuccess
 }
 
-// changedCommands gives the lines of the commands of the kinds of a trusted source at its new
-// commit that its kinds at the old commit did not have: trust carries over to the new commit, so
+// changedCommands gives the lines of the commands of the recipes of a trusted source at its new
+// commit that its recipes at the old commit did not have: trust carries over to the new commit, so
 // they are for the user to read. The old commit may be missing from the cache, and then every
 // command is new.
 func changedCommands(name, oldDirectory, newDirectory string) []string {
 	old, current := sourceCommands(oldDirectory), sourceCommands(newDirectory)
 	var lines []string
-	for _, kindName := range slices.Sorted(maps.Keys(current)) {
-		for _, command := range current[kindName] {
-			if !slices.Contains(old[kindName], command) {
-				lines = append(lines, fmt.Sprintf(msgCommandChanged, name+sourceKindSep+kindName, command))
+	for _, recipeName := range slices.Sorted(maps.Keys(current)) {
+		for _, command := range current[recipeName] {
+			if !slices.Contains(old[recipeName], command) {
+				lines = append(lines, fmt.Sprintf(msgCommandChanged, name+sourceRecipeSep+recipeName, command))
 			}
 		}
 	}
@@ -379,29 +379,29 @@ func changedCommands(name, oldDirectory, newDirectory string) []string {
 	return append([]string{fmt.Sprintf(msgTrustedChanged, name)}, lines...)
 }
 
-// sourceCommands gives the commands of each kind of the source files in directory, by kind; a
-// kind that cannot be read has none.
+// sourceCommands gives the commands of each recipe of the source files in directory, by recipe; a
+// recipe that cannot be read has none.
 func sourceCommands(directory string) map[string][]string {
 	files := os.DirFS(directory)
 	commands := map[string][]string{}
-	for _, kindName := range kindsIn(files, kindsDisplay()) {
-		place := kindsDisplay() + "/" + kindName
+	for _, recipeName := range recipesIn(files, recipesDisplay()) {
+		place := recipesDisplay() + "/" + recipeName
 		source, err := fs.ReadFile(files, place+"/"+manifestFile)
 		if err != nil {
 			continue
 		}
-		loaded := &kind{name: kindName, files: files, directory: place, displayPath: place + "/" + manifestFile}
+		loaded := &recipe{name: recipeName, files: files, directory: place, displayPath: place + "/" + manifestFile}
 		if len(loaded.parse(source)) == 0 {
-			commands[kindName] = kindCommands(loaded)
+			commands[recipeName] = recipeCommands(loaded)
 		}
 	}
 	return commands
 }
 
-// checkSourceKinds gives the problem of a fetched source without .stc/kinds/, or "".
-func checkSourceKinds(directory, name string) string {
-	if info, err := os.Stat(filepath.Join(directory, projectDirectory, kindsDirectory)); err != nil || !info.IsDir() {
-		return fmt.Sprintf(problemSourceWithoutKinds, name)
+// checkSourceRecipes gives the problem of a fetched source without .stc/recipes/, or "".
+func checkSourceRecipes(directory, name string) string {
+	if info, err := os.Stat(filepath.Join(directory, projectDirectory, recipesDirectory)); err != nil || !info.IsDir() {
+		return fmt.Sprintf(problemSourceWithoutRecipes, name)
 	}
 	return ""
 }

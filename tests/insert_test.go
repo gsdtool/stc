@@ -25,7 +25,7 @@ var routes = map[string]string{
 func TestStc_Insert_InsertsAboveMarker(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK(nameParam, map[string]string{
+	fixture := newFixture(test, recipeK(nameParam, map[string]string{
 		"app/routes.go@routes.tmpl": `"{{snake .name}}": "{{.name}}",` + "\n",
 		"{{snake .name}}.txt.tmpl":  "{{.name}}",
 	}))
@@ -62,7 +62,7 @@ var routes = map[string]string{
 func TestStc_Insert_FitsIndentationAndLineEnds(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK(nameParam, map[string]string{
+	fixture := newFixture(test, recipeK(nameParam, map[string]string{
 		"config.yaml@services.tmpl": "{{.name}}:\n\n  image: {{.name}}\n",
 	}))
 	fixture.write("config.yaml", "services:\r\n  # stc:services-old\r\n  # stc:services\r\n")
@@ -99,7 +99,7 @@ func TestStc_Insert_FitsIndentationAndLineEnds(test *testing.T) {
 func TestStc_Insert_BlankTextOrNoPathChangesNothing(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK("params:\n  name:\n    default: ''\n  api:\n    type: bool\n    default: 'false'\n", map[string]string{
+	fixture := newFixture(test, recipeK("params:\n  name:\n    default: ''\n  api:\n    type: bool\n    default: 'false'\n", map[string]string{
 		"list.txt@items.tmpl":                   "{{if .name}}- {{.name}}{{end}}\n",
 		"{{if .api}}api.txt@items{{end}}.tmpl":  "a",
 		"{{if .api}}api/handler.go{{end}}.tmpl": "package api\n",
@@ -139,7 +139,7 @@ func TestStc_Insert_GoFormKeptAsFound(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK("description: d\n", map[string]string{"p.go@items.tmpl": "1 ,\n"}))
+			fixture := newFixture(test, recipeK("description: d\n", map[string]string{"p.go@items.tmpl": "1 ,\n"}))
 			fixture.write("p.go", testCase.original)
 
 			// Act
@@ -161,7 +161,7 @@ func TestStc_Insert_GoFormKeptAsFound(test *testing.T) {
 func TestStc_Insert_AtWithoutAnchor_CreatesFile(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK("description: d\n", map[string]string{
+	fixture := newFixture(test, recipeK("description: d\n", map[string]string{
 		"user@host.txt.tmpl": "a",
 		"@lead.tmpl":         "b",
 		"a@1.tmpl":           "c",
@@ -216,14 +216,14 @@ func TestStc_InsertRefusal_ChangesNothing(test *testing.T) {
 		},
 		{
 			name: "target outside", template: "{{.up}}list.txt@items.tmpl", text: "a",
-			want: `stc: k: template "{{.up}}list.txt@items.tmpl" gives path "../list.txt" outside the place the kind is applied: a path must be relative, without .. and empty parts`,
+			want: `stc: k: template "{{.up}}list.txt@items.tmpl" gives path "../list.txt" outside the place the recipe is applied: a path must be relative, without .. and empty parts`,
 		},
 	}
 	for _, testCase := range cases {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK("params:\n  name: {}\n  up: {}\n", map[string]string{
+			fixture := newFixture(test, recipeK("params:\n  name: {}\n  up: {}\n", map[string]string{
 				testCase.template: testCase.text,
 				"new.txt.tmpl":    "new",
 			}))
@@ -252,7 +252,7 @@ func TestStc_UpdateFails_UndoesRun(test *testing.T) {
 	}
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK("description: d\n", map[string]string{
+	fixture := newFixture(test, recipeK("description: d\n", map[string]string{
 		"a/list.txt@items.tmpl": "a",
 		"b/list.txt@items.tmpl": "b",
 		"c/new.txt.tmpl":        "new",
@@ -284,7 +284,7 @@ func TestStc_UpdateFails_UndoesRun(test *testing.T) {
 func TestStc_Insert_CRLFMarkerOnLastLine(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK(nameParam, map[string]string{"list.txt@names.tmpl": "{{.name}}\n"}))
+	fixture := newFixture(test, recipeK(nameParam, map[string]string{"list.txt@names.tmpl": "{{.name}}\n"}))
 	fixture.write("list.txt", "names:\r\n# stc:names")
 
 	// Act
@@ -304,7 +304,7 @@ func TestStc_Insert_CRLFMarkerOnLastLine(test *testing.T) {
 func TestStc_Insert_LinesMode_AddsMissingLines(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK(nameParam+"inserts:\n  imports: lines\n", map[string]string{
+	fixture := newFixture(test, recipeK(nameParam+"inserts:\n  imports: lines\n", map[string]string{
 		"main.go@imports.tmpl": "\"fmt\"\n\"{{.name}}\"\n\"{{.name}}\"\n",
 		"main.go@calls.tmpl":   "{{.name}}.Run()\n",
 	}))
@@ -330,18 +330,18 @@ func TestStc_Insert_LinesMode_AddsMissingLines(test *testing.T) {
 }
 
 // inserts names an anchor with a mode: one stc does not know, or an anchor no template of the
-// kind inserts at, is refused.
+// recipe inserts at, is refused.
 func TestStc_Insert_InsertsInvalid_Refuses(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK("inserts:\n  imports: each\n  calls: lines\n", map[string]string{"main.go@imports.tmpl": "x\n"}))
+	fixture := newFixture(test, recipeK("inserts:\n  imports: each\n  calls: lines\n", map[string]string{"main.go@imports.tmpl": "x\n"}))
 
 	// Act
 	result := fixture.run("new", "k")
 
 	// Assert
-	want := outcome{stderr: `stc: .stc/kinds/k/kind.yaml:3: inserts.calls names no template of the kind: add <file>@calls.tmpl or remove it
-stc: .stc/kinds/k/kind.yaml:2: inserts.imports is "each": write block, the text once, or lines, each line the file does not have
+	want := outcome{stderr: `stc: .stc/recipes/k/recipe.yaml:3: inserts.calls names no template of the recipe: add <file>@calls.tmpl or remove it
+stc: .stc/recipes/k/recipe.yaml:2: inserts.imports is "each": write block, the text once, or lines, each line the file does not have
 `, code: 1}
 	if result != want {
 		test.Errorf("run = %+v, want %+v", result, want)

@@ -1,8 +1,8 @@
 # stc
 
 stc, the Standard Template Construct, keeps the standard of a project as recipes, and applies one
-with a single command, in any language. A recipe — a *kind* — declares its parameters, chooses its
-files from them, inserts into the files it must register in, and builds on other kinds, so every
+with a single command, in any language. A recipe declares its parameters, chooses its files from
+them, inserts into the files it must register in, and builds on other recipes, so every
 part of the standard has one source.
 
 ```console
@@ -19,13 +19,13 @@ module:
 stc is safe to run on code written by hand:
 
 - it never overwrites a file, and inserts only at a marker you put in the file;
-- it checks everything first, the whole tree of kinds, so a refused run changes nothing on disk;
-- a run that writes `.stc/` itself — `config.yaml`, a `kind.yaml`, a template — is refused when stc
+- it checks everything first, the whole tree of recipes, so a refused run changes nothing on disk;
+- a run that writes `.stc/` itself — `config.yaml`, a `recipe.yaml`, a template — is refused when stc
   would then refuse what it wrote, so no run leaves the project in a state that stops the next;
 - a failed write undoes the changes of the run;
 - it reads and writes only inside the project: a symbolic link that leads out of it is a refusal.
 
-stc knows nothing about the project that calls it: every path, name and kind comes from the
+stc knows nothing about the project that calls it: every path, name and recipe comes from the
 project's `.stc/` directory and the command line.
 
 ## Install
@@ -45,36 +45,36 @@ go build -o <dir>/stc .     # or a binary where you want it
 
 ## A project
 
-Start one with the built-in kinds, in the project root:
+Start one with the built-in recipes, in the project root:
 
 ```sh
 stc new stc/init
-stc new stc/kind name=handler file='internal/handlers/{{snake .name}}.go'
+stc new stc/recipe name=handler file='internal/handlers/{{snake .name}}.go'
 ```
 
-They are described under [Built-in kinds](#built-in-kinds). What they write is plain files, the
+They are described under [Built-in recipes](#built-in-recipes). What they write is plain files, the
 same as written by hand:
 
 ```text
 shop/
   .stc/
     config.yaml                 optional: project-wide values
-    partials/                   optional: templates every kind can use
+    partials/                   optional: templates every recipe can use
       go/header.tmpl
-    kinds/
+    recipes/
       module/
-        kind.yaml               the recipe
+        recipe.yaml             what the recipe takes and does
         internal/{{snake .name}}/module.go.tmpl
       domain/
-        kind.yaml
+        recipe.yaml
         {{snake .name}}/entity.go.tmpl
         module.go@domains.tmpl
 ```
 
 stc finds the project by walking up from the current directory to the first directory with
 `.stc/`. Output paths are relative to the project root, wherever stc runs, so the same command
-gives the same files from any subdirectory. A kind is a directory of `.stc/kinds/` with a
-`kind.yaml`; every `*.tmpl` under it is a template.
+gives the same files from any subdirectory. A recipe is a directory of `.stc/recipes/` with a
+`recipe.yaml`; every `*.tmpl` under it is a template.
 
 `config.yaml` holds values every template sees as `{{.project.<key>}}`:
 
@@ -83,29 +83,29 @@ values:
   module_path: github.com/acme/shop
 ```
 
-[`examples/`](examples/) has two projects ready to try: `greeter`, the basics in two kinds, and
-`shop`, an HTTP service whose modules, entities and routes come from kinds that use includes,
+[`examples/`](examples/) has two projects ready to try: `greeter`, the basics in two recipes, and
+`shop`, an HTTP service whose modules, entities and routes come from recipes that use includes,
 data from schema files, partials and after commands.
 
 ## Commands
 
 ```text
-stc new <kind> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
+stc new <recipe> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
 stc list [-json]
-stc show <kind> [-json]
+stc show <recipe> [-json]
 stc check [-update] [-no-run]
 stc fetch [-update]
-stc schema [kind|config]
+stc schema [recipe|config]
 stc version | stc help
 ```
 
-- `new` applies a kind at the project root, or at `-at <dir>`, resolved from the current
-  directory. Keys are lower case, `[a-z][a-z0-9_]*`, the same on the command line, in `kind.yaml`
-  and in templates: `name=billing` is `{{.name}}`. A key the kind does not declare is a refusal.
+- `new` applies a recipe at the project root, or at `-at <dir>`, resolved from the current
+  directory. Keys are lower case, `[a-z][a-z0-9_]*`, the same on the command line, in `recipe.yaml`
+  and in templates: `name=billing` is `{{.name}}`. A key the recipe does not declare is a refusal.
 - `-values <file>` reads parameters from a JSON or YAML mapping, or from stdin with `-values -`:
   numbers and booleans as text, lists as lists. A key given both there and on the command line is
   a refusal.
-- `-dry-run` plans everything and prints the plan as a tree of kinds with the files each creates
+- `-dry-run` plans everything and prints the plan as a tree of recipes with the files each creates
   and updates and the commands it runs after; nothing is written. With `-diff` it then prints a
   unified diff of every file in path order — a created file from `/dev/null`, an updated one with
   three lines of context — so the exact text can be read before anything is written; with `-json`
@@ -113,17 +113,17 @@ stc version | stc help
 - `-no-run` writes the files and skips the `after` commands, listing them.
 - `-json` prints the result, the plan or the refusals as one JSON document on stdout; after a
   failed `after` command it has `error`, the command that `failed` and those `not_run`.
-- `list` lists the kinds, the built-in `stc/` kinds last. A kind that cannot be read is a refusal
-  after the list (exit 1), and a source that is not fetched is told on stderr; `show` prints a kind's parameters, includes, the commands it runs and its
+- `list` lists the recipes, the built-in `stc/` recipes last. A recipe that cannot be read is a refusal
+  after the list (exit 1), and a source that is not fetched is told on stderr; `show` prints a recipe's parameters, includes, the commands it runs and its
   examples.
-- `check` checks every kind — `kind.yaml`, templates that parse, includes of kinds that exist, no
+- `check` checks every recipe — `recipe.yaml`, templates that parse, includes of recipes that exist, no
   cycles — and plans each example against the project as it is, writing nothing. An example with
   expected output is compared with it; see [Expected output](#expected-output).
 - `fetch` fetches the sources of `config.yaml` and pins them in `.stc/sources.lock`; see
   [Sources](#sources).
-- `schema` prints the JSON Schema of `kind.yaml` or `config.yaml`, for editors and validators.
+- `schema` prints the JSON Schema of `recipe.yaml` or `config.yaml`, for editors and validators.
 
-## kind.yaml
+## recipe.yaml
 
 ```yaml
 description: A domain module with its domains and wiring
@@ -142,12 +142,12 @@ params:
     default: ""
 
 include:
-  - kind: domain
+  - recipe: domain
     at: internal/{{snake .name}}
     each: domains
     with:
       name: "{{.item}}"
-  - kind: store
+  - recipe: store
     if: '{{eq .db "postgres"}}'
     at: internal/{{snake .name}}
     with:
@@ -179,7 +179,7 @@ Unknown fields are refusals, with the file and line.
 
 ### data
 
-Values read when the kind is applied, for its templates and its include fields — from a schema, an
+Values read when the recipe is applied, for its templates and its include fields — from a schema, an
 API, a database, another tool:
 
 ```yaml
@@ -193,7 +193,7 @@ data:
 
 | Field | Meaning |
 |---|---|
-| `run` | templates: a command and its arguments. It runs in the project root, with `STC_PROJECT` (the project root) and `STC_AT` (where the kind is applied) in its environment; a command with a `/` is from the project root, any other from `PATH`. Its output must be JSON or YAML. |
+| `run` | templates: a command and its arguments. It runs in the project root, with `STC_PROJECT` (the project root) and `STC_AT` (where the recipe is applied) in its environment; a command with a `/` is from the project root, any other from `PATH`. Its output must be JSON or YAML. |
 | `file` | template: a JSON or YAML file, from the project root |
 | `timeout` | how long the command may run, `1m` by default |
 
@@ -205,19 +205,19 @@ or prints no JSON or YAML is a refusal with the first line of its stderr.
 
 ### include
 
-Kinds applied with this one, after its own templates, in order.
+Recipes applied with this one, after its own templates, in order.
 
 | Field | Meaning |
 |---|---|
-| `kind` | the included kind |
-| `at` | template: where it is applied, relative to where this kind is applied; `.` by default. A path that starts with `/` is from the project root: `at: /` lets a kind applied deep in the project insert into a file of the root |
-| `with` | templates: the parameters the included kind gets; nothing else is passed down but `.project` |
+| `recipe` | the included recipe |
+| `at` | template: where it is applied, relative to where this recipe is applied; `.` by default. A path that starts with `/` is from the project root: `at: /` lets a recipe applied deep in the project insert into a file of the root |
+| `with` | templates: the parameters the included recipe gets; nothing else is passed down but `.project` |
 | `each` | a `list` parameter, a data that is a list, or a list field of a data (`spec.ops`): the include is applied once per item, with `{{.item}}` and `{{.index}}` (from 1) in `at`, `with` and `if` |
 | `if` | template: the include is applied when it gives `true`, left out when `false` |
 
-The included kind checks its parameters as on the command line: its `params` are its contract,
-whoever calls it. A kind that includes itself, directly or through others, is a refusal. An
-included kind can be applied alone too: `stc new domain -at internal/billing name=refund`.
+The included recipe checks its parameters as on the command line: its `params` are its contract,
+whoever calls it. A recipe that includes itself, directly or through others, is a refusal. An
+included recipe can be applied alone too: `stc new domain -at internal/billing name=refund`.
 
 ### after
 
@@ -234,7 +234,7 @@ after:
 | Field | Meaning |
 |---|---|
 | `run` | templates: the command and its arguments; a command with a `/` is from the project root, any other from `PATH` |
-| `dir` | template: the directory it runs in, relative to where the kind is applied, which is the default |
+| `dir` | template: the directory it runs in, relative to where the recipe is applied, which is the default |
 | `timeout` | how long it may run, `10m` by default |
 
 The commands of the whole tree run in plan order, each once: the same command in the same
@@ -244,19 +244,19 @@ command fails, the files stay, the commands after it do not run, and stc exits 3
 
 ### next and examples
 
-`next` is a template printed after a successful run, under the place of its kind in the tree.
-A text that several kinds of the tree give, such as a kind included for each item, prints once,
+`next` is a template printed after a successful run, under the place of its recipe in the tree.
+A text that several recipes of the tree give, such as a recipe included for each item, prints once,
 under the first of them.
 `examples` are parameter sets that `stc check` plans and `stc show` prints as commands; `at:` in an
 example says where it is applied.
 
 ### Expected output
 
-`stc check -update` writes what each example gives to `.stc/expected/<kind>/<n>/`, `n` counting
+`stc check -update` writes what each example gives to `.stc/expected/<recipe>/<n>/`, `n` counting
 the examples from 1: each file it creates, at its path from the project root, and for each
 existing file it inserts into, `<path>@<anchor>` with the text inserted there. Commit the
 directory; from then on `stc check` compares every example with it, so a change to a template
-shows as a diff before anyone applies the kind:
+shows as a diff before anyone applies the recipe:
 
 ```text
 stc: http example 1: gives "internal/billing/http.go" other than .stc/expected/http/1/internal/billing/http.go: if the change is meant, run stc check -update
@@ -274,7 +274,7 @@ when an example is refused. Examples without a directory are only planned.
 
 ### Check commands
 
-A plan says what a kind writes, not that it works. `check` in config.yaml names commands that must
+A plan says what a recipe writes, not that it works. `check` in config.yaml names commands that must
 pass with every example applied:
 
 ```yaml
@@ -299,9 +299,9 @@ The commands run only when every example plans and matches its expected output, 
 
 ## Templates
 
-Every `*.tmpl` file of a kind is a Go [`text/template`](https://pkg.go.dev/text/template), and so
-is its path relative to the kind directory, without `.tmpl`. Paths are relative to where the kind
-is applied, so a kind does not know whether it runs alone or inside another. An output path must
+Every `*.tmpl` file of a recipe is a Go [`text/template`](https://pkg.go.dev/text/template), and so
+is its path relative to the recipe directory, without `.tmpl`. Paths are relative to where the recipe
+is applied, so a recipe does not know whether it runs alone or inside another. An output path must
 be relative, without `..` and empty parts. A template that uses a value no parameter or project
 value gives is a refusal.
 
@@ -312,7 +312,7 @@ Every template has the partials of `.stc/partials/` by name, their path without 
 `{{template "go/header" .}}` executes `.stc/partials/go/header.tmpl` with the values of the
 template that calls it. A partial that does not parse is a refusal of every run.
 
-For files that have `{{` of their own — GitHub Actions, Helm charts, Vue, Go templates — a kind
+For files that have `{{` of their own — GitHub Actions, Helm charts, Vue, Go templates — a recipe
 can give other delimiters for the text of its templates:
 
 ```yaml
@@ -320,12 +320,12 @@ delims: ["[[", "]]"]
 ```
 
 Then `[[.name]]` is a value and `${{ secrets.TOKEN }}` is text. Template paths, the fields of
-kind.yaml and the partials keep `{{` and `}}`; a partial is called as `[[template "go/header" .]]`.
+recipe.yaml and the partials keep `{{` and `}}`; a partial is called as `[[template "go/header" .]]`.
 
 ### Creating files
 
 A template named `<path>.tmpl` creates the file `<path>`. A file that already exists is a refusal,
-and two templates, of any kinds in the tree, must not give the same file. A created `.go` file must
+and two templates, of any recipes in the tree, must not give the same file. A created `.go` file must
 parse as Go and is written in `go/format` form.
 
 ### Inserting into files
@@ -356,8 +356,8 @@ The run is refused when the file does not exist and is not created before, is no
 has no line or more than one line with the marker, when the text contains the marker itself, or
 when the file already has the text as whole lines — so a repeated run does not insert twice.
 
-For text where each line stands alone, such as imports or entries of a list that several kinds add
-to, set the anchor to `lines` in kind.yaml:
+For text where each line stands alone, such as imports or entries of a list that several recipes add
+to, set the anchor to `lines` in recipe.yaml:
 
 ```yaml
 inserts:
@@ -380,40 +380,40 @@ nothing and the run goes on.
 | `join` | the items of a list joined by a separator | `{{join .domains ","}}` → `invoice,payment` |
 | `fail` | nothing: the run is refused with the text | `{{if eq .name "main"}}{{fail "main is the entry point"}}{{end}}` |
 
-`fail` lets a kind refuse values its parameters cannot express: in a template, its path, or a field
-of kind.yaml, it stops the run with `stc: <kinds>: <where>: <text>`, before any file is written.
+`fail` lets a recipe refuse values its parameters cannot express: in a template, its path, or a field
+of recipe.yaml, it stops the run with `stc: <recipes>: <where>: <text>`, before any file is written.
 
 `words`, `snake`, `Camel` and `camel` split a value on `_`, `-` and at a lower case letter or digit
 followed by an upper case one; a run of capitals before a capital with a lower case letter is a
 word of its own (`HTTPServer` → `http`, `server`). Only Latin letters and digits are allowed, and
 the first word starts with a letter; any other value is a refusal.
 
-## Built-in kinds
+## Built-in recipes
 
-stc has kinds of its own, `stc/<kind>`, that write `.stc/` itself, so a project needs no files to
+stc has recipes of its own, `stc/<recipe>`, that write `.stc/` itself, so a project needs no files to
 start from. They work in a directory without `.stc/` too: there they write into the current
-directory, which their files make a project. Like every kind, they create only new files and insert
+directory, which their files make a project. Like every recipe, they create only new files and insert
 only at markers, and `-dry-run -diff` shows what they write.
 
-| Kind | Parameters | Writes |
+| Recipe | Parameters | Writes |
 |---|---|---|
 | `stc/init` | none | `stc/config` and `stc/guide` |
 | `stc/guide` | none | `.stc/AGENTS.md`, how to work with stc in the project, and `.stc/CLAUDE.md`, which imports it with `@AGENTS.md` |
-| `stc/kind` | `name`, `file` (default `{{snake .name}}.txt`) | `.stc/kinds/<name>/kind.yaml` with a `name` parameter and an example, and the template `<file>.tmpl` |
-| `stc/template` | `kind`, `file` | `.stc/kinds/<kind>/<file>.tmpl`, one more file of the kind |
-| `stc/insert` | `kind`, `file`, `anchor` | `.stc/kinds/<kind>/<file>@<anchor>.tmpl`; the file needs a line with `stc:<anchor>` |
+| `stc/recipe` | `name`, `file` (default `{{snake .name}}.txt`) | `.stc/recipes/<name>/recipe.yaml` with a `name` parameter and an example, and the template `<file>.tmpl` |
+| `stc/template` | `recipe`, `file` | `.stc/recipes/<recipe>/<file>.tmpl`, one more file of the recipe |
+| `stc/insert` | `recipe`, `file`, `anchor` | `.stc/recipes/<recipe>/<file>@<anchor>.tmpl`; the file needs a line with `stc:<anchor>` |
 | `stc/partial` | `name`, such as `go/header` | `.stc/partials/<name>.tmpl` |
 | `stc/config` | none | `.stc/config.yaml` with the markers `stc:values` and `stc:sources` |
 | `stc/value` | `key`, `value` | `key: "value"` above `# stc:values` of `config.yaml` |
 | `stc/source` | `name`, `git`, `ref`, `trust` (default `false`) | the source above `# stc:sources` of `config.yaml` |
 
-`file` is a path template of the kind's own parameters, written as it is: `stc/kind name=handler
+`file` is a path template of the recipe's own parameters, written as it is: `stc/recipe name=handler
 file='internal/{{snake .name}}.go'` gives the template `internal/{{snake .name}}.go.tmpl`. A new
 template holds only a comment to replace with its text. A `config.yaml` written by hand has no
 markers: add `# stc:values` under `values:` or `# stc:sources` under `sources:` for `stc/value` and
 `stc/source`. A source of `config.yaml` cannot be named `stc`.
 
-The guide tells how to apply and change the kinds: `stc list`, `stc show`, `-dry-run -diff`, what
+The guide tells how to apply and change the recipes: `stc list`, `stc show`, `-dry-run -diff`, what
 a refusal and the exit codes mean, markers, `stc check -update`, trust. It is read with the files
 of `.stc/`; for it to be read from the start, point to it from the `AGENTS.md` or `CLAUDE.md` of
 the project root.
@@ -422,7 +422,7 @@ the project root.
 mkdir shop && cd shop
 stc new stc/init
 stc new stc/value key=module_path value=example.com/shop
-stc new stc/kind name=module file='internal/{{snake .name}}/doc.go'
+stc new stc/recipe name=module file='internal/{{snake .name}}/doc.go'
 # write the template: package {{snake .name}} // of {{.project.module_path}}
 stc check
 stc new module name=billing
@@ -430,17 +430,17 @@ stc new module name=billing
 
 ## Sources
 
-A source is a git repository of kinds that several projects share — itself a project, with
-`.stc/kinds/` and `.stc/partials/`. `config.yaml` names each source once:
+A source is a git repository of recipes that several projects share — itself a project, with
+`.stc/recipes/` and `.stc/partials/`. `config.yaml` names each source once:
 
 ```yaml
 sources:
   acme:
-    git: https://github.com/acme/stc-kinds
+    git: https://github.com/acme/stc-recipes
     ref: v1.2.0
 ```
 
-Its kinds are `<source>/<kind>`, on the command line and in `include`:
+Its recipes are `<source>/<recipe>`, on the command line and in `include`:
 
 ```sh
 stc fetch
@@ -450,27 +450,27 @@ stc new acme/module name=billing
 - `stc fetch` is the only command that uses the network. It resolves each `ref` — a tag, a branch
   or a commit — to a commit, keeps the files of the commit in the cache (`STC_CACHE`, or `stc` in
   the user cache directory), and writes the commits to `.stc/sources.lock`. Commit the lock: the
-  project then gets the same kinds everywhere. A repository with a symbolic link is refused: a
+  project then gets the same recipes everywhere. A repository with a symbolic link is refused: a
   source has only files and directories, and its templates read nothing outside it.
 - Once locked, a source stays at its commit, fetched again by that commit when the cache lacks it,
   even when its ref moves; `stc fetch -update` resolves every ref again. A lock stc cannot read
-  is a refusal of the kinds of the sources only, and `stc fetch -update` writes it anew.
+  is a refusal of the recipes of the sources only, and `stc fetch -update` writes it anew.
 - Every other command uses the lock and the cache only. A source that is not fetched, or that
   changed in `config.yaml` since the fetch, is a refusal that says to run `stc fetch`.
-- Inside a source, an include of a kind without `/` is a kind of the same source. The kinds of a
+- Inside a source, an include of a recipe without `/` is a recipe of the same source. The recipes of a
   source have the partials of the source, and `{{.project.<key>}}` the values of the project that
   uses them.
-- A source is not trusted by default: its kinds may create files and insert text, but not under
-  `.stc/` or `.git/`, and a kind of it with a `data` command (`run`) or an `after` command is
-  refused, naming each command, before anything runs. `stc show <source>/<kind>` lists the commands under `commands:`; once you have read
-  them, add `trust: true` to the source, and its kinds run their commands as the project's own do.
+- A source is not trusted by default: its recipes may create files and insert text, but not under
+  `.stc/` or `.git/`, and a recipe of it with a `data` command (`run`) or an `after` command is
+  refused, naming each command, before anything runs. `stc show <source>/<recipe>` lists the commands under `commands:`; once you have read
+  them, add `trust: true` to the source, and its recipes run their commands as the project's own do.
   Trust goes with the lock: `stc fetch -update` names the commit a source had, and for a trusted
-  source lists the commands of its kinds that are new at the new commit, to read before using it.
+  source lists the commands of its recipes that are new at the new commit, to read before using it.
 
   ```yaml
   sources:
     acme:
-      git: https://github.com/acme/stc-kinds
+      git: https://github.com/acme/stc-recipes
       ref: v1.2.0
       trust: true
   ```
@@ -478,10 +478,10 @@ stc new acme/module name=billing
 ## Output and exit codes
 
 - `0`, success: a `created <path>` or `updated <path>` line per file in path order, a `run
-  <command>` line per `after` command, then each `next` text under the place of its kind in the
+  <command>` line per `after` command, then each `next` text under the place of its recipe in the
   tree (`module > domain (1 of 2):`).
 - `1`, refusal: nothing on disk has changed. stderr has a line per reason, naming the place in the
-  tree it happened. Checks go in stages — the command line, the kind, the parameters and includes
+  tree it happened. Checks go in stages — the command line, the recipe, the parameters and includes
   of the whole tree, then the templates — and all refusals of one stage are printed at once; a
   refused stage stops the run.
 - `2`, failed write: the files and directories created by this run are removed and the files it
@@ -490,7 +490,7 @@ stc new acme/module name=billing
 - `3`, failed `after` command: the files are written and kept; stderr names the command that
   failed and the ones not run.
 
-Values given to a kind are not printed in refusals, apart from an output path they give.
+Values given to a recipe are not printed in refusals, apart from an output path they give.
 
 ## Name
 

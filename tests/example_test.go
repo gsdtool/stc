@@ -27,7 +27,7 @@ func TestStc_Example_GreeterAddsCommands(test *testing.T) {
 	many := fixture.run("new", "commands", "names=wave,shrug")
 
 	// Assert
-	if want := (outcome{stdout: "checked 2 kinds and 3 examples, 3 of them against .stc/expected\n"}); checked != want {
+	if want := (outcome{stdout: "checked 2 recipes and 3 examples, 3 of them against .stc/expected\n"}); checked != want {
 		test.Errorf("check = %+v, want %+v", checked, want)
 	}
 	want := outcome{stdout: "updated commands.go\ncreated say_goodbye.go\n\nrun go vet .\n\ncommand:\n" +
@@ -82,7 +82,7 @@ func TestStc_Example_ShopAddsModules(test *testing.T) {
 	again := fixture.run("new", "module", "name=billing")
 
 	// Assert
-	wantChecked := "checked 3 kinds and 4 examples, 4 of them against .stc/expected\n" +
+	wantChecked := "checked 3 recipes and 4 examples, 4 of them against .stc/expected\n" +
 		"ran go build ./... with each example applied in a copy of the project\n"
 	if want := (outcome{stdout: wantChecked}); checked != want {
 		test.Errorf("check = %+v, want %+v", checked, want)

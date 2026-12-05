@@ -1,13 +1,13 @@
-// Package app is stc: its commands, from finding the project and reading its kinds to writing the
+// Package app is stc: its commands, from finding the project and reading its recipes to writing the
 // plan and running the after commands.
 //
 // Read from Run: openProject in project.go finds .stc/, reads config.yaml and the partials, and
-// checks the sources against sources.lock (sources.go); loadKind reads and checks a kind.yaml. A
+// checks the sources against sources.lock (sources.go); loadRecipe reads and checks a recipe.yaml. A
 // run of new goes in stages, each printing all its refusals and stopping before the next: the
-// command line, the kind, resolve in resolve.go (parameters, data from data.go, the tree of
+// command line, the recipe, resolve in resolve.go (parameters, data from data.go, the tree of
 // includes), buildPlan in plan.go (every template executed and checked, inserts by insert.go,
 // after commands by after.go), writeFiles in write.go (written at once, undone on a failure), then
-// the after commands. check.go checks every kind, output.go prints, and the name forms of a value
+// the after commands. check.go checks every recipe, output.go prints, and the name forms of a value
 // come from internal/names. Exit code 0 is success, 1 a refusal with nothing changed on disk, 2 a
 // failed write, 3 a failed after command.
 package app
@@ -25,35 +25,35 @@ import (
 	"unicode/utf8"
 )
 
-// The lines stc prints. What a person typed or named (arguments, keys, kinds, paths) goes quoted
+// The lines stc prints. What a person typed or named (arguments, keys, recipes, paths) goes quoted
 // with %q, so it stands apart from the text around it and a control character in it cannot break
-// the line; reference text and error texts go as they are; values given to a kind are never
+// the line; reference text and error texts go as they are; values given to a recipe are never
 // printed. The lines of a node have no "stc: " of their own: node.refusal adds it with the chain.
 const (
 	msgUsage = `usage: stc <command> [arguments]
 
-Applies the kinds of the project in .stc/kinds/: creates files and inserts text into existing
+Applies the recipes of the project in .stc/recipes/: creates files and inserts text into existing
 files at stc:<anchor> marker lines. stc never overwrites a file, and a refused run changes nothing.
-The built-in kinds stc/init, stc/kind and the others write .stc/ itself: in a directory without
+The built-in recipes stc/init, stc/recipe and the others write .stc/ itself: in a directory without
 one, stc new stc/init starts a project.
 
 commands:
-  new <kind> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
-                    apply a kind at the project root, or at <dir>; -values reads
+  new <recipe> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
+                    apply a recipe at the project root, or at <dir>; -values reads
                     parameters from a JSON or YAML file, or from stdin for -;
                     -dry-run -diff prints the changes as a unified diff;
-                    -no-run skips the after commands of the kinds
-  list [-json]      list the kinds, the built-in stc/ kinds last
-  show <kind> [-json]
-                    show the parameters, includes, commands and examples of a kind
+                    -no-run skips the after commands of the recipes
+  list [-json]      list the recipes, the built-in stc/ recipes last
+  show <recipe> [-json]
+                    show the parameters, includes, commands and examples of a recipe
   check [-update] [-no-run]
-                    check every kind and plan its examples, comparing each with
+                    check every recipe and plan its examples, comparing each with
                     its expected output in .stc/expected; -update writes it;
                     then run the check commands of config.yaml with each
                     example applied in a copy of the project, unless -no-run
   fetch [-update]   fetch the sources of config.yaml and write sources.lock
-  schema [kind|config]
-                    print the JSON Schema of kind.yaml or config.yaml
+  schema [recipe|config]
+                    print the JSON Schema of recipe.yaml or config.yaml
   version           print the version
   help              print this help`
 
@@ -61,13 +61,13 @@ commands:
 	msgUnknownCommand     = "stc: unknown command %q: commands are new, list, show, check, fetch, schema, version and help"
 	msgDiffWithoutDryRun  = "stc: -diff goes with -dry-run: it prints the changes the plan would make"
 	msgExtraArgument      = "stc: %s takes no argument %q"
-	msgNoKindArgument     = "stc: no kind: write stc %s <kind>; kinds: %s"
+	msgNoRecipeArgument   = "stc: no recipe: write stc %s <recipe>; recipes: %s"
 	msgNotKeyValue        = "stc: argument %q is not key=value: write, for example, name=open_appeal"
 	msgInvalidKey         = "stc: key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
 	msgKeyTwice           = "stc: key %q is given twice: keep one value"
 	msgControlValue       = "stc: value of %q has a control character or is not UTF-8: remove it"
 	msgAtOutside          = "stc: -at %q is outside the project %q"
-	msgSchemaUnknown      = "stc: no schema %q: write stc schema kind or stc schema config"
+	msgSchemaUnknown      = "stc: no schema %q: write stc schema recipe or stc schema config"
 	msgNoWorkingDirectory = "stc: the current directory cannot be read: %s"
 	msgSeeHelp            = "stc: stc help gives the commands and their flags"
 	msgProjectUnopenable  = "stc: the project %q cannot be opened: %s"
@@ -80,49 +80,49 @@ commands:
 	msgValuesTwice        = "stc: key %q is given in -values and on the command line: keep one value"
 
 	// The files of .stc/.
-	msgFileUnreadable      = "stc: %s cannot be read: %s"
-	msgUnknownField        = "stc: %s:%s: unknown field %q"
-	msgWrongShape          = "stc: %s:%s: expected %s, found %s"
-	msgYAMLInvalid         = "stc: %s: %s"
-	msgYAMLInvalidAt       = "stc: %s:%s: %s"
-	msgConfigKeyInvalid    = "stc: %s: key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
-	msgNoKinds             = "stc: %s has no kinds: put a kind in %s/<kind>/kind.yaml, or start one with stc new stc/kind name=<kind>"
-	msgUnknownKind         = "stc: kind %q does not exist; kinds: %s"
-	msgUnknownSource       = "stc: kind %q is of the source %q, which .stc/config.yaml does not name: add it with stc new stc/source"
-	msgUnknownSourceKind   = "stc: the source %q has no kind %q; its kinds: %s"
-	msgKindWithoutManifest = "stc: kind %q has no kind.yaml: add %s"
-	msgSourceBuiltin       = "stc: %s: source %q is the name of the kinds built into stc: choose another name"
-	msgSourceNameInvalid   = "stc: %s: source %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
-	msgSourceIncomplete    = "stc: %s: source %q needs git and ref"
-	msgSourceDash          = "stc: %s: source %q has a git or ref that starts with - or has a control character"
-	msgLockCommitInvalid   = "stc: %s: source %q has a commit that is not a full commit hash: run stc fetch -update"
-	msgSourceNotFetched    = "stc: source %q is not fetched: run stc fetch"
-	msgSourceChanged       = "stc: source %q changed in config.yaml since stc fetch: run stc fetch"
-	msgUntrustedData       = "stc: %s: data %q runs a command, and the source %q is not trusted: read the kind with stc show, then add trust: true to the source %q in .stc/config.yaml"
-	msgUntrustedAfter      = "stc: %s: after %d runs a command, and the source %q is not trusted: read the kind with stc show, then add trust: true to the source %q in .stc/config.yaml"
-	msgParamNameInvalid    = "stc: %s: parameter %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
-	msgParamNameReserved   = "stc: %s: parameter %q is reserved: templates already have %s"
-	msgParamNameAt         = "stc: %s: parameter \"at\" is reserved: examples give where they are applied with it"
-	msgParamTypeUnknown    = "stc: %s: parameter %q has unknown type %q: use string, words, list or bool"
-	msgChoicesForType      = "stc: %s: parameter %q is a %s and cannot have choices"
-	msgPatternInvalid      = "stc: %s: pattern of parameter %q is not a regular expression: %s"
-	msgPatternForBool      = "stc: %s: parameter %q is bool, which takes no pattern"
-	msgChoiceInvalid       = "stc: %s: parameter %q: choice %q: %s"
-	msgDefaultInvalid      = "stc: %s: parameter %q: default: %s"
-	msgIncludeWithoutKind  = "stc: %s: include has no kind: add kind: <kind>"
-	msgEachNotList         = "stc: %s: each %q is neither a list parameter, a data, nor a field of a data such as spec.ops: declare a parameter with type: list, or a data"
-	msgFieldParse          = "stc: %s: %s does not parse: %s"
-	msgAfterRunEmpty       = "stc: %s: after %d has no run: add run: [<command>, <argument>...]"
-	msgAfterTimeoutInvalid = "stc: %s: after %d: timeout %q is not a positive duration such as 5m"
-	msgPartialParse        = "stc: %s does not parse: %s"
-	msgDataNameInvalid     = "stc: %s: data %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
-	msgDataNameTaken       = "stc: %s: data %q has the name of a parameter or of %s"
-	msgDataSource          = "stc: %s: data %q needs either run or file"
-	msgDataTimeoutInvalid  = "stc: %s: data %q: timeout %q is not a positive duration such as 30s"
-	msgInsertModeInvalid   = "stc: %s: inserts.%s is %q: write block, the text once, or lines, each line the file does not have"
-	msgInsertAnchorUnused  = "stc: %s: inserts.%s names no template of the kind: add <file>@%s.tmpl or remove it"
-	msgDelimsInvalid       = "stc: %s: delims must be two different delimiters without spaces, for example [\"[[\", \"]]\"]"
-	msgWithKeyInvalid      = "stc: %s: with key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgFileUnreadable        = "stc: %s cannot be read: %s"
+	msgUnknownField          = "stc: %s:%s: unknown field %q"
+	msgWrongShape            = "stc: %s:%s: expected %s, found %s"
+	msgYAMLInvalid           = "stc: %s: %s"
+	msgYAMLInvalidAt         = "stc: %s:%s: %s"
+	msgConfigKeyInvalid      = "stc: %s: key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgNoRecipes             = "stc: %s has no recipes: put a recipe in %s/<recipe>/recipe.yaml, or start one with stc new stc/recipe name=<recipe>"
+	msgUnknownRecipe         = "stc: recipe %q does not exist; recipes: %s"
+	msgUnknownSource         = "stc: recipe %q is of the source %q, which .stc/config.yaml does not name: add it with stc new stc/source"
+	msgUnknownSourceRecipe   = "stc: the source %q has no recipe %q; its recipes: %s"
+	msgRecipeWithoutManifest = "stc: recipe %q has no recipe.yaml: add %s"
+	msgSourceBuiltin         = "stc: %s: source %q is the name of the recipes built into stc: choose another name"
+	msgSourceNameInvalid     = "stc: %s: source %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgSourceIncomplete      = "stc: %s: source %q needs git and ref"
+	msgSourceDash            = "stc: %s: source %q has a git or ref that starts with - or has a control character"
+	msgLockCommitInvalid     = "stc: %s: source %q has a commit that is not a full commit hash: run stc fetch -update"
+	msgSourceNotFetched      = "stc: source %q is not fetched: run stc fetch"
+	msgSourceChanged         = "stc: source %q changed in config.yaml since stc fetch: run stc fetch"
+	msgUntrustedData         = "stc: %s: data %q runs a command, and the source %q is not trusted: read the recipe with stc show, then add trust: true to the source %q in .stc/config.yaml"
+	msgUntrustedAfter        = "stc: %s: after %d runs a command, and the source %q is not trusted: read the recipe with stc show, then add trust: true to the source %q in .stc/config.yaml"
+	msgParamNameInvalid      = "stc: %s: parameter %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgParamNameReserved     = "stc: %s: parameter %q is reserved: templates already have %s"
+	msgParamNameAt           = "stc: %s: parameter \"at\" is reserved: examples give where they are applied with it"
+	msgParamTypeUnknown      = "stc: %s: parameter %q has unknown type %q: use string, words, list or bool"
+	msgChoicesForType        = "stc: %s: parameter %q is a %s and cannot have choices"
+	msgPatternInvalid        = "stc: %s: pattern of parameter %q is not a regular expression: %s"
+	msgPatternForBool        = "stc: %s: parameter %q is bool, which takes no pattern"
+	msgChoiceInvalid         = "stc: %s: parameter %q: choice %q: %s"
+	msgDefaultInvalid        = "stc: %s: parameter %q: default: %s"
+	msgIncludeWithoutRecipe  = "stc: %s: include has no recipe: add recipe: <recipe>"
+	msgEachNotList           = "stc: %s: each %q is neither a list parameter, a data, nor a field of a data such as spec.ops: declare a parameter with type: list, or a data"
+	msgFieldParse            = "stc: %s: %s does not parse: %s"
+	msgAfterRunEmpty         = "stc: %s: after %d has no run: add run: [<command>, <argument>...]"
+	msgAfterTimeoutInvalid   = "stc: %s: after %d: timeout %q is not a positive duration such as 5m"
+	msgPartialParse          = "stc: %s does not parse: %s"
+	msgDataNameInvalid       = "stc: %s: data %q is invalid: a name is a lowercase Latin letter followed by lowercase letters, digits and _"
+	msgDataNameTaken         = "stc: %s: data %q has the name of a parameter or of %s"
+	msgDataSource            = "stc: %s: data %q needs either run or file"
+	msgDataTimeoutInvalid    = "stc: %s: data %q: timeout %q is not a positive duration such as 30s"
+	msgInsertModeInvalid     = "stc: %s: inserts.%s is %q: write block, the text once, or lines, each line the file does not have"
+	msgInsertAnchorUnused    = "stc: %s: inserts.%s names no template of the recipe: add <file>@%s.tmpl or remove it"
+	msgDelimsInvalid         = "stc: %s: delims must be two different delimiters without spaces, for example [\"[[\", \"]]\"]"
+	msgWithKeyInvalid        = "stc: %s: with key %q is invalid: a key is a lowercase Latin letter followed by lowercase letters, digits and _"
 
 	// What is wrong with a value, after "parameter %q: " or "default: ".
 	problemNotWords  = "the value is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
@@ -133,15 +133,15 @@ commands:
 
 	// Lines of a node.
 	msgParamUndeclared      = "parameter %q is not declared; parameters: %s"
-	msgParamUndeclaredNone  = "parameter %q is not declared: the kind has no parameters"
+	msgParamUndeclaredNone  = "parameter %q is not declared: the recipe has no parameters"
 	msgParamRequired        = "parameter %q is required: add %s=<value>"
-	msgParamRequiredInclude = "parameter %q is required: add it to with of the include in kind %q"
+	msgParamRequiredInclude = "parameter %q is required: add it to with of the include in recipe %q"
 	msgParamValue           = "parameter %q: %s"
 	msgParamControl         = "value of parameter %q has a control character or is not UTF-8"
 	msgInInclude            = "include %d: %s"
-	msgCycle                = "kind %q includes itself: %s"
+	msgCycle                = "recipe %q includes itself: %s"
 	msgEachNotListValue     = "include %d: each %q is not a list"
-	msgAfterDirInvalid      = "after %d: dir gives a path outside the place the kind is applied: a path must be relative, without .. and empty parts"
+	msgAfterDirInvalid      = "after %d: dir gives a path outside the place the recipe is applied: a path must be relative, without .. and empty parts"
 	msgDataRunFailed        = "data %q: %s failed: %s"
 	msgDataTimeout          = "data %q: %s did not finish in %s"
 	msgDataEmpty            = "data %q: %s gives no output: it must print JSON or YAML"
@@ -150,34 +150,34 @@ commands:
 	msgDataFileUnreadable   = "data %q: file %q cannot be read: %s"
 	msgDataFileNotJSON      = "data %q: file %q is not JSON or YAML: %s"
 	msgIfNotBool            = "include %d: if gives neither true nor false"
-	msgAtInvalid            = "include %d: at gives a path outside the project: a path is relative to where the kind is applied, or from the project root after /, without .. and empty parts"
-	msgKindEmpty            = "kind has no templates and no includes: add *.tmpl files to %s"
+	msgAtInvalid            = "include %d: at gives a path outside the project: a path is relative to where the recipe is applied, or from the project root after /, without .. and empty parts"
+	msgRecipeEmpty          = "recipe has no templates and no includes: add *.tmpl files to %s"
 	msgTemplatesUnreadable  = "templates cannot be read: %s"
 	msgTemplateUnreadable   = "template %q cannot be read: %s"
 	msgParse                = "%s does not parse: %s"
-	msgUsesMissing          = "%s uses %q, which is neither a parameter of the kind nor a value of config.yaml"
+	msgUsesMissing          = "%s uses %q, which is neither a parameter of the recipe nor a value of config.yaml"
 	msgUsesMissingProject   = "%s uses %q, which config.yaml has no value for: add it with stc new stc/value key=%s value=<value>"
 	msgUsesMissingField     = "%s uses %q, but %q has no %q"
 	hintFunctions           = "; the functions of stc are words, snake, Camel, camel, base, join and fail, beside those of text/template"
-	hintDelims              = "; for text with ${{ of its own, set delims: [\"[[\", \"]]\"] in kind.yaml"
+	hintDelims              = "; for text with ${{ of its own, set delims: [\"[[\", \"]]\"] in recipe.yaml"
 	msgNotWordsIn           = "%s: value of %q is not words of Latin letters and digits: write, for example, open_appeal or OpenAppeal"
 	msgFailed               = "%s failed: %s"
-	msgFailedByKind         = "%s: %s"
+	msgFailedByRecipe       = "%s: %s"
 	msgFailedAt             = "%s failed at %s, %s: %s"
 	reasonNotMapping        = "%s is not a mapping, so it has no field %q"
 	reasonNil               = "%s is empty, so it has no field %q"
 	reasonNoField           = "the value has no field %q"
-	msgPathOutside          = "%s gives path %q outside the place the kind is applied: a path must be relative, without .. and empty parts"
+	msgPathOutside          = "%s gives path %q outside the place the recipe is applied: a path must be relative, without .. and empty parts"
 	msgSamePath             = "%s gives the file %q, which %s gives too: fix the template paths"
 	msgFileExists           = "%s gives %q, which already exists: stc does not overwrite files; choose another value or remove the file yourself"
 	msgFileExistsFixed      = "%s gives %q, which already exists: stc does not overwrite files; remove the file yourself to make it anew"
 	msgPlannedRefused       = "stc: as this run would write it, %s"
-	msgPlannedOrphan        = "stc: %s gives %q in .stc/kinds/%s, which has no kind.yaml: start the kind with stc new stc/kind name=%s"
+	msgPlannedOrphan        = "stc: %s gives %q in .stc/recipes/%s, which has no recipe.yaml: start the recipe with stc new stc/recipe name=%s"
 	msgPathBackslash        = "%s gives path %q with \\, which Windows takes for a separator: write / between directories"
 	msgPathUnusable         = "%s gives %q, which stc cannot create there: %s"
 	msgPathUnderFile        = "%s gives %q inside %q, which %s gives as a file: fix the template paths"
 	msgPathOverFile         = "%s gives the file %q, which %s needs as a directory: fix the template paths"
-	msgUntrustedPlace       = "%s writes %q, inside %s/: a kind of the source %q, which is not trusted, writes no files there"
+	msgUntrustedPlace       = "%s writes %q, inside %s/: a recipe of the source %q, which is not trusted, writes no files there"
 	msgInvalidGo            = "%s gives invalid Go in %q: %s"
 	msgTargetMissing        = "%s inserts into %q, which does not exist and is not created before it: create the file first or fix the template path"
 	msgTargetNotFile        = "%s inserts into %q, which is not a regular file"
@@ -201,23 +201,23 @@ commands:
 	msgAfterFailedNotRun    = "stc: %s failed: %s; not run: %s; the files of this run are kept"
 
 	// fetch.
-	msgNoSources              = "no sources in .stc/config.yaml"
-	msgGitMissing             = "stc: fetching sources needs git in PATH"
-	msgFetchFailed            = "stc: fetching source %q failed: %s"
-	msgFetched                = "fetched %s %s at %s"
-	msgCached                 = "%s %s at %s, cached"
-	msgFetchedChanged         = "fetched %s %s at %s, was %s"
-	msgTrustedChanged         = "%s is trusted: its kinds run these commands, new since the last commit; read them first"
-	msgCommandChanged         = "  %s: %s"
-	problemSourceWithoutKinds = "the repository of %q has no .stc/kinds"
-	problemCommitMismatch     = "the repository gives commit %s for %s"
-	problemGit                = "git %s: %s"
-	problemIrregularFile      = "the repository has %q, a symbolic link or another file that is not regular: a source has only files and directories"
+	msgNoSources                = "no sources in .stc/config.yaml"
+	msgGitMissing               = "stc: fetching sources needs git in PATH"
+	msgFetchFailed              = "stc: fetching source %q failed: %s"
+	msgFetched                  = "fetched %s %s at %s"
+	msgCached                   = "%s %s at %s, cached"
+	msgFetchedChanged           = "fetched %s %s at %s, was %s"
+	msgTrustedChanged           = "%s is trusted: its recipes run these commands, new since the last commit; read them first"
+	msgCommandChanged           = "  %s: %s"
+	problemSourceWithoutRecipes = "the repository of %q has no .stc/recipes"
+	problemCommitMismatch       = "the repository gives commit %s for %s"
+	problemGit                  = "git %s: %s"
+	problemIrregularFile        = "the repository has %q, a symbolic link or another file that is not regular: a source has only files and directories"
 
 	// check.
 	msgExampleRefusal      = "stc: %s example %d: %s"
 	msgExampleAtInvalid    = "stc: at %q is outside the project: a path must be relative, without .. and empty parts"
-	msgNoExamples          = "stc: kind %q has no examples: add examples to %s so that stc check plans it"
+	msgNoExamples          = "stc: recipe %q has no examples: add examples to %s so that stc check plans it"
 	msgChecked             = "checked %s and %s"
 	msgCheckRunEmpty       = "stc: %s: check %d has no run: give the command and its arguments, such as run: [go, build, ./...]"
 	msgCheckTimeoutInvalid = "stc: %s: check %d has timeout %q, which is not a duration such as 5m"
@@ -285,7 +285,7 @@ func refuse(stderr io.Writer, refusals []string) int {
 
 // newCommand is what one run of new is asked to do.
 type newCommand struct {
-	kind   string
+	recipe string
 	at     string // slash path from the project root
 	dryRun bool
 	json   bool
@@ -328,10 +328,10 @@ func exitOfFlags(err error) int {
 	return exitRefusal
 }
 
-// runNew applies a kind.
+// runNew applies a recipe.
 func runNew(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("new", flag.ContinueOnError)
-	at := flags.String("at", "", "directory the kind is applied at")
+	at := flags.String("at", "", "directory the recipe is applied at")
 	valuesFile := flags.String("values", "", "JSON or YAML file of parameters, - for stdin")
 	dryRun := flags.Bool("dry-run", false, "plan and print the plan, write nothing")
 	noRun := flags.Bool("no-run", false, "skip the after commands")
@@ -356,7 +356,7 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 		return report.refuse(refusals)
 	}
 
-	top, refusals := current.loadKind(command.kind)
+	top, refusals := current.loadRecipe(command.recipe)
 	if len(refusals) > 0 {
 		return report.refuse(refusals)
 	}
@@ -380,14 +380,14 @@ func runNew(args []string, stdout, stderr io.Writer) int {
 	return report.finish(current.root, plan, *noRun)
 }
 
-// readNewCommand reads the kind, -at, -values and key=value values of new.
+// readNewCommand reads the recipe, -at, -values and key=value values of new.
 func readNewCommand(current *project, positional []string, at, valuesFile string) (newCommand, []string) {
 	command := newCommand{at: "."}
 	var refusals []string
 	if len(positional) == 0 || strings.Contains(positional[0], "=") {
-		refusals = append(refusals, current.noKindArgument("new"))
+		refusals = append(refusals, current.noRecipeArgument("new"))
 	} else {
-		command.kind, positional = positional[0], positional[1:]
+		command.recipe, positional = positional[0], positional[1:]
 	}
 
 	if at != "" {
@@ -417,13 +417,13 @@ func readNewCommand(current *project, positional []string, at, valuesFile string
 	return command, refusals
 }
 
-// noKindArgument gives the refusal of a command without its kind.
-func (current *project) noKindArgument(command string) string {
-	names := current.kindNames()
+// noRecipeArgument gives the refusal of a command without its recipe.
+func (current *project) noRecipeArgument(command string) string {
+	names := current.recipeNames()
 	if len(names) == 0 {
-		return fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())
+		return fmt.Sprintf(msgNoRecipes, recipesDisplay(), recipesDisplay())
 	}
-	return fmt.Sprintf(msgNoKindArgument, command, strings.Join(names, ", "))
+	return fmt.Sprintf(msgNoRecipeArgument, command, strings.Join(names, ", "))
 }
 
 // readValues reads key=value arguments into values by key.
@@ -452,10 +452,10 @@ func readValues(args []string) (map[string]string, []string) {
 	return values, refusals
 }
 
-// runList lists the kinds of the project.
+// runList lists the recipes of the project.
 func runList(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("list", flag.ContinueOnError)
-	asJSON := flags.Bool("json", false, "print the kinds as JSON")
+	asJSON := flags.Bool("json", false, "print the recipes as JSON")
 	positional, err := parseFlags(flags, args, stdout, stderr)
 	if err != nil {
 		return exitOfFlags(err)
@@ -468,17 +468,17 @@ func runList(args []string, stdout, stderr io.Writer) int {
 		return refuse(stderr, refusals)
 	}
 
-	var kinds []*kind
-	for _, name := range append(current.kindNames(), current.sourceKindNames(true)...) {
-		loaded, loadRefusals := current.loadKind(name)
+	var recipes []*recipe
+	for _, name := range append(current.recipeNames(), current.sourceRecipeNames(true)...) {
+		loaded, loadRefusals := current.loadRecipe(name)
 		refusals = append(refusals, loadRefusals...)
 		if loaded != nil {
-			kinds = append(kinds, loaded)
+			recipes = append(recipes, loaded)
 		}
 	}
-	// The kinds that load are listed, and the refusals of the others follow on stderr; a source
+	// The recipes that load are listed, and the refusals of the others follow on stderr; a source
 	// the run cannot use is told without failing the list.
-	printKinds(stdout, kinds, *asJSON)
+	printRecipes(stdout, recipes, *asJSON)
 	for _, sourceName := range slices.Sorted(maps.Keys(current.sources)) {
 		if problem := current.sources[sourceName].problem; problem != "" {
 			printLines(stderr, []string{problem})
@@ -490,10 +490,10 @@ func runList(args []string, stdout, stderr io.Writer) int {
 	return exitSuccess
 }
 
-// runShow shows one kind.
+// runShow shows one recipe.
 func runShow(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("show", flag.ContinueOnError)
-	asJSON := flags.Bool("json", false, "print the kind as JSON")
+	asJSON := flags.Bool("json", false, "print the recipe as JSON")
 	positional, err := parseFlags(flags, args, stdout, stderr)
 	if err != nil {
 		return exitOfFlags(err)
@@ -504,22 +504,22 @@ func runShow(args []string, stdout, stderr io.Writer) int {
 	}
 	switch {
 	case len(positional) == 0:
-		return refuse(stderr, []string{current.noKindArgument("show")})
+		return refuse(stderr, []string{current.noRecipeArgument("show")})
 	case len(positional) > 1:
 		return refuse(stderr, []string{fmt.Sprintf(msgExtraArgument, "show", positional[1])})
 	}
 
-	loaded, refusals := current.loadKind(positional[0])
+	loaded, refusals := current.loadRecipe(positional[0])
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
-	printKind(stdout, loaded, *asJSON)
+	printRecipe(stdout, loaded, *asJSON)
 	return exitSuccess
 }
 
-// runSchema prints the JSON Schema of kind.yaml or config.yaml.
+// runSchema prints the JSON Schema of recipe.yaml or config.yaml.
 func runSchema(args []string, stdout, stderr io.Writer) int {
-	which := "kind"
+	which := "recipe"
 	switch {
 	case len(args) > 1:
 		return refuse(stderr, []string{fmt.Sprintf(msgExtraArgument, "schema", args[1])})
@@ -527,8 +527,8 @@ func runSchema(args []string, stdout, stderr io.Writer) int {
 		which = args[0]
 	}
 	switch which {
-	case "kind":
-		printLines(stdout, []string{strings.TrimSuffix(kindSchema, "\n")})
+	case "recipe":
+		printLines(stdout, []string{strings.TrimSuffix(recipeSchema, "\n")})
 	case "config":
 		printLines(stdout, []string{strings.TrimSuffix(configSchema, "\n")})
 	default:

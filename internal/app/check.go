@@ -12,9 +12,9 @@ import (
 	"strings"
 )
 
-// runCheck checks every kind of the project: its kind.yaml, that its templates parse, that its
-// includes name kinds that exist and include no kind in a cycle; then it plans each example of
-// each kind against the project as it is, without writing. A kind without examples is the one
+// runCheck checks every recipe of the project: its recipe.yaml, that its templates parse, that its
+// includes name recipes that exist and include no recipe in a cycle; then it plans each example of
+// each recipe against the project as it is, without writing. A recipe without examples is the one
 // warning stc has.
 func runCheck(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("check", flag.ContinueOnError)
@@ -31,35 +31,35 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
-	// The kinds of a source are checked in its own repository, so a project with only those has
+	// The recipes of a source are checked in its own repository, so a project with only those has
 	// nothing of its own to check.
-	names := current.localKindNames()
-	if len(current.kindNames()) == 0 {
-		return refuse(stderr, []string{fmt.Sprintf(msgNoKinds, kindsDisplay(), kindsDisplay())})
+	names := current.localRecipeNames()
+	if len(current.recipeNames()) == 0 {
+		return refuse(stderr, []string{fmt.Sprintf(msgNoRecipes, recipesDisplay(), recipesDisplay())})
 	}
 
-	var kinds []*kind
+	var recipes []*recipe
 	for _, name := range names {
-		loaded, loadRefusals := current.loadKind(name)
+		loaded, loadRefusals := current.loadRecipe(name)
 		refusals = append(refusals, loadRefusals...)
 		if loaded == nil {
 			continue
 		}
-		kinds = append(kinds, loaded)
+		recipes = append(recipes, loaded)
 		refusals = append(refusals, checkTemplates(loaded, loaded.partials)...)
 		for index, include := range loaded.manifest.Include {
 			switch {
-			case include.Kind == "":
-			case strings.Contains(include.Kind, sourceKindSep):
-				if _, loadRefusals := current.loadKind(include.Kind); len(loadRefusals) > 0 {
+			case include.Recipe == "":
+			case strings.Contains(include.Recipe, sourceRecipeSep):
+				if _, loadRefusals := current.loadRecipe(include.Recipe); len(loadRefusals) > 0 {
 					refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgInInclude, loaded.name, index+1, strings.TrimPrefix(loadRefusals[0], "stc: ")))
 				}
-			case !slices.Contains(names, include.Kind):
-				refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgInInclude, loaded.name, index+1, strings.TrimPrefix(current.unknownKind(include.Kind), "stc: ")))
+			case !slices.Contains(names, include.Recipe):
+				refusals = append(refusals, fmt.Sprintf("stc: %s: "+msgInInclude, loaded.name, index+1, strings.TrimPrefix(current.unknownRecipe(include.Recipe), "stc: ")))
 			}
 		}
 	}
-	refusals = append(refusals, includeCycles(kinds)...)
+	refusals = append(refusals, includeCycles(recipes)...)
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
@@ -69,7 +69,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	outputs := map[string][]map[string][]byte{}
 	var trials []trial
 	counts := map[string]int{}
-	for _, checked := range kinds {
+	for _, checked := range recipes {
 		counts[checked.name] = len(checked.manifest.Examples)
 		if len(checked.manifest.Examples) == 0 {
 			warnings = append(warnings, fmt.Sprintf(msgNoExamples, checked.name, checked.displayPath))
@@ -124,13 +124,13 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			printLines(stderr, []string{fmt.Sprintf(msgExpectedFailed, err.Error())})
 			return exitWriteFailure
 		}
-		printLines(stdout, []string{fmt.Sprintf(msgChecked, count(len(kinds), "kind"), count(examples, "example")), fmt.Sprintf(msgWroteExpected, count(examples, "example"))})
+		printLines(stdout, []string{fmt.Sprintf(msgChecked, count(len(recipes), "recipe"), count(examples, "example")), fmt.Sprintf(msgWroteExpected, count(examples, "example"))})
 		return exitSuccess
 	}
 	if compared > 0 {
-		printLines(stdout, []string{fmt.Sprintf(msgCheckedExpected, count(len(kinds), "kind"), count(examples, "example"), compared)})
+		printLines(stdout, []string{fmt.Sprintf(msgCheckedExpected, count(len(recipes), "recipe"), count(examples, "example"), compared)})
 	} else {
-		printLines(stdout, []string{fmt.Sprintf(msgChecked, count(len(kinds), "kind"), count(examples, "example"))})
+		printLines(stdout, []string{fmt.Sprintf(msgChecked, count(len(recipes), "recipe"), count(examples, "example"))})
 	}
 	if ranChecks {
 		ran := make([]string, 0, len(current.checks))
@@ -142,8 +142,8 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	return exitSuccess
 }
 
-// checkTemplates gives the refusals of the templates of a kind that do not parse, text or path.
-func checkTemplates(checked *kind, partials map[string]string) []string {
+// checkTemplates gives the refusals of the templates of a recipe that do not parse, text or path.
+func checkTemplates(checked *recipe, partials map[string]string) []string {
 	templatePaths, err := listTemplates(checked.files, checked.directory)
 	if err != nil {
 		return []string{fmt.Sprintf("stc: %s: "+msgTemplatesUnreadable, checked.name, err.Error())}
@@ -167,13 +167,13 @@ func checkTemplates(checked *kind, partials map[string]string) []string {
 	return refusals
 }
 
-// includeCycles gives a refusal per cycle of includes among kinds, each cycle once, written from
-// its kind first in name order.
-func includeCycles(kinds []*kind) []string {
+// includeCycles gives a refusal per cycle of includes among recipes, each cycle once, written from
+// its recipe first in name order.
+func includeCycles(recipes []*recipe) []string {
 	includes := map[string][]string{}
-	for _, listed := range kinds {
+	for _, listed := range recipes {
 		for _, include := range listed.manifest.Include {
-			includes[listed.name] = append(includes[listed.name], include.Kind)
+			includes[listed.name] = append(includes[listed.name], include.Recipe)
 		}
 	}
 
@@ -205,9 +205,9 @@ func includeCycles(kinds []*kind) []string {
 // parameter is named at.
 const exampleAtKey = "at"
 
-// planExample resolves and plans one example of a kind where it says, the project root by default,
+// planExample resolves and plans one example of a recipe where it says, the project root by default,
 // and gives its refusals.
-func (current *project) planExample(checked *kind, example map[string]string) (writePlan, []string) {
+func (current *project) planExample(checked *recipe, example map[string]string) (writePlan, []string) {
 	given := maps.Clone(example)
 	at, hasAt := given[exampleAtKey]
 	delete(given, exampleAtKey)

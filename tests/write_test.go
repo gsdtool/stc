@@ -25,7 +25,7 @@ func TestStc_WriteFails_RemovesWhatRunCreated(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK("description: d\n", map[string]string{
+			fixture := newFixture(test, recipeK("description: d\n", map[string]string{
 				"a/new.txt.tmpl":         "new",
 				testCase.failingTemplate: "new",
 			}))
@@ -74,7 +74,7 @@ func TestStc_New_PathConflicts_Refused(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK("description: d\n", testCase.templates))
+			fixture := newFixture(test, recipeK("description: d\n", testCase.templates))
 			fixture.write("README.md", "mine")
 			before := fixture.snapshot()
 
@@ -96,12 +96,12 @@ func TestStc_New_PathConflicts_Refused(test *testing.T) {
 func TestStc_New_LinkOutOfProject_Refused(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK("description: d\n", map[string]string{"link/evil.txt.tmpl": "x"}))
+	fixture := newFixture(test, recipeK("description: d\n", map[string]string{"link/evil.txt.tmpl": "x"}))
 	other := newFixture(test, fstest.MapFS{"target.go": templateFile("package x\n// stc:a\n")})
 	if err := os.Symlink(other.root, filepath.Join(fixture.root, "link")); err != nil {
 		test.Fatal(err)
 	}
-	inserting := newFixture(test, kindK("description: d\n", map[string]string{"link/target.go@a.tmpl": "var y int"}))
+	inserting := newFixture(test, recipeK("description: d\n", map[string]string{"link/target.go@a.tmpl": "var y int"}))
 	if err := os.Symlink(other.root, filepath.Join(inserting.root, "link")); err != nil {
 		test.Fatal(err)
 	}

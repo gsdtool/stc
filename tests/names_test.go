@@ -49,7 +49,7 @@ func TestStc_Run_NameForm_GivesWordsOfValue(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK(nameParam, map[string]string{"out.txt.tmpl": "{{" + testCase.form + " .name}}"}))
+			fixture := newFixture(test, recipeK(nameParam, map[string]string{"out.txt.tmpl": "{{" + testCase.form + " .name}}"}))
 
 			// Act
 			result := fixture.run("new", "k", "name="+testCase.value)
@@ -83,7 +83,7 @@ func TestStc_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK(nameParam, map[string]string{"out.txt.tmpl": "{{" + testCase.form + " .name}}"}))
+			fixture := newFixture(test, recipeK(nameParam, map[string]string{"out.txt.tmpl": "{{" + testCase.form + " .name}}"}))
 			before := fixture.snapshot()
 
 			// Act
@@ -103,7 +103,7 @@ func TestStc_Run_ValueNotWords_RefusesWithoutFiles(test *testing.T) {
 func TestStc_Run_AcceptedValue_FormsAgreeWithSnake(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK(nameParam, map[string]string{"out.txt.tmpl": "{{snake .name}} {{Camel .name}} {{camel .name}} {{words .name}}|" +
+	fixture := newFixture(test, recipeK(nameParam, map[string]string{"out.txt.tmpl": "{{snake .name}} {{Camel .name}} {{camel .name}} {{words .name}}|" +
 		"{{snake (snake .name)}} {{Camel (snake .name)}} {{camel (snake .name)}} {{words (snake .name)}}"}))
 	random := rand.New(rand.NewPCG(1, 2))
 	const alphabet = "aBc1_-xYZ"

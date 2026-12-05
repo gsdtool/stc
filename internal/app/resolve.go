@@ -9,22 +9,22 @@ import (
 	"unicode/utf8"
 )
 
-// node is one kind applied at one place: the kind of the command line, or an include of it. The
+// node is one recipe applied at one place: the recipe of the command line, or an include of it. The
 // resolve stage builds the tree of nodes with their values; the plan stage fills in what each one
 // creates and updates.
 type node struct {
-	kind     *kind
-	label    string         // the kind name, with "(2 of 3)" for an item of each
+	recipe   *recipe
+	label    string         // the recipe name, with "(2 of 3)" for an item of each
 	chain    string         // labels from the top, joined by " > "
-	base     string         // slash path from the project root the kind is applied at, "." for the root
+	base     string         // slash path from the project root the recipe is applied at, "." for the root
 	values   map[string]any // parameters by name: string, []string or bool
 	data     map[string]any // what templates see: values and project
 	children []*node
 
 	creates []string // planned by this node, in the order planned
 	updates []string
-	after   []plannedCommand // executed after of kind.yaml
-	next    string           // executed next of kind.yaml
+	after   []plannedCommand // executed after of recipe.yaml
+	next    string           // executed next of recipe.yaml
 }
 
 // refusal gives a refusal line of the node: it names where in the tree it happened.
@@ -32,15 +32,15 @@ func (current *node) refusal(format string, args ...any) string {
 	return "stc: " + current.chain + ": " + fmt.Sprintf(format, args...)
 }
 
-// resolve gives the node of kind k applied at base with the given parameters, and the nodes of its
-// includes, depth-first. parent is the kind whose include gives the parameters, "" for the command
-// line; stack holds the kinds from the top, to refuse a kind that includes itself.
-func (current *project) resolve(k *kind, given map[string]string, base, label, parentChain, parent string, stack []string) (*node, []string) {
+// resolve gives the node of recipe k applied at base with the given parameters, and the nodes of its
+// includes, depth-first. parent is the recipe whose include gives the parameters, "" for the command
+// line; stack holds the recipes from the top, to refuse a recipe that includes itself.
+func (current *project) resolve(k *recipe, given map[string]string, base, label, parentChain, parent string, stack []string) (*node, []string) {
 	chain := label
 	if parentChain != "" {
 		chain = parentChain + " > " + label
 	}
-	resolved := &node{kind: k, label: label, chain: chain, base: base}
+	resolved := &node{recipe: k, label: label, chain: chain, base: base}
 	if refusals := current.untrustedCommands(k); len(refusals) > 0 {
 		return resolved, refusals
 	}
@@ -72,7 +72,7 @@ func (current *project) resolve(k *kind, given map[string]string, base, label, p
 				continue
 			}
 		}
-		included, loadRefusals := current.loadKind(qualify(include.Kind, k))
+		included, loadRefusals := current.loadRecipe(qualify(include.Recipe, k))
 		if len(loadRefusals) > 0 {
 			for _, line := range loadRefusals {
 				refusals = append(refusals, resolved.refusal(msgInInclude, number, strings.TrimPrefix(line, "stc: ")))
@@ -102,10 +102,10 @@ func (current *project) resolve(k *kind, given map[string]string, base, label, p
 }
 
 // resolveInclude executes the if, at and with of one include, or one item of its each, and
-// resolves the included kind; it gives no node when if gives false.
-func (resolved *node) resolveInclude(current *project, number int, include includeSpec, included *kind, data map[string]any, label string, stack []string) (*node, []string) {
+// resolves the included recipe; it gives no node when if gives false.
+func (resolved *node) resolveInclude(current *project, number int, include includeSpec, included *recipe, data map[string]any, label string, stack []string) (*node, []string) {
 	if include.If != "" {
-		condition, problem := execute(fmt.Sprintf("include %d if", number), "if", include.If, data, resolved.kind.partials)
+		condition, problem := execute(fmt.Sprintf("include %d if", number), "if", include.If, data, resolved.recipe.partials)
 		switch {
 		case problem != "":
 			return nil, []string{resolved.refusal("%s", problem)}
@@ -118,11 +118,11 @@ func (resolved *node) resolveInclude(current *project, number int, include inclu
 
 	base := resolved.base
 	if include.At != "" {
-		rendered, problem := execute(fmt.Sprintf("include %d at", number), "at", include.At, data, resolved.kind.partials)
+		rendered, problem := execute(fmt.Sprintf("include %d at", number), "at", include.At, data, resolved.recipe.partials)
 		if problem != "" {
 			return nil, []string{resolved.refusal("%s", problem)}
 		}
-		// A path that starts with / is from the project root: a kind applied deep in the project
+		// A path that starts with / is from the project root: a recipe applied deep in the project
 		// can still write to the files of its root.
 		relative, fromRoot := strings.CutPrefix(rendered, "/")
 		if fromRoot {
@@ -137,7 +137,7 @@ func (resolved *node) resolveInclude(current *project, number int, include inclu
 	given := map[string]string{}
 	var refusals []string
 	for _, key := range slices.Sorted(maps.Keys(include.With)) {
-		value, problem := execute(fmt.Sprintf("include %d with.%s", number, key), key, include.With[key], data, resolved.kind.partials)
+		value, problem := execute(fmt.Sprintf("include %d with.%s", number, key), key, include.With[key], data, resolved.recipe.partials)
 		if problem != "" {
 			refusals = append(refusals, resolved.refusal("%s", problem))
 			continue
@@ -147,16 +147,16 @@ func (resolved *node) resolveInclude(current *project, number int, include inclu
 	if len(refusals) > 0 {
 		return nil, refusals
 	}
-	return current.resolve(included, given, base, label, resolved.chain, resolved.kind.name, append(slices.Clone(stack), included.name))
+	return current.resolve(included, given, base, label, resolved.chain, resolved.recipe.name, append(slices.Clone(stack), included.name))
 }
 
-// resolveParams checks the given parameters against kind.yaml and gives every parameter its value,
+// resolveParams checks the given parameters against recipe.yaml and gives every parameter its value,
 // given or default, as the type it declares.
 func (resolved *node) resolveParams(given map[string]string, parent string) (map[string]any, []string) {
-	declared := resolved.kind.paramOrder
+	declared := resolved.recipe.paramOrder
 	var refusals []string
 	for _, key := range slices.Sorted(maps.Keys(given)) {
-		if _, isDeclared := resolved.kind.manifest.Params[key]; isDeclared {
+		if _, isDeclared := resolved.recipe.manifest.Params[key]; isDeclared {
 			continue
 		}
 		if len(declared) == 0 {
@@ -168,7 +168,7 @@ func (resolved *node) resolveParams(given map[string]string, parent string) (map
 
 	values := map[string]any{}
 	for _, name := range declared {
-		spec := resolved.kind.manifest.Params[name]
+		spec := resolved.recipe.manifest.Params[name]
 		value, isGiven := given[name]
 		switch {
 		case isGiven && (hasControl(value) || !utf8.ValidString(value)):

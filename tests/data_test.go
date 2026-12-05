@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// helperRun gives a run of kind.yaml that runs the data helper with args, as YAML.
+// helperRun gives a run of recipe.yaml that runs the data helper with args, as YAML.
 func helperRun(args ...string) string {
 	quoted := []string{"'" + helperBinary + "'"}
 	for _, arg := range args {
@@ -20,7 +20,7 @@ func helperRun(args ...string) string {
 }
 
 // A data command runs in the project root with its arguments executed as templates, and knows where
-// the kind is applied; its JSON output is a value of the templates, and each goes over a data list.
+// the recipe is applied; its JSON output is a value of the templates, and each goes over a data list.
 // A data file, JSON or YAML, is read from the project root; a later data uses an earlier one.
 func TestStc_Data_FromCommandAndFile(test *testing.T) {
 	test.Parallel()
@@ -35,16 +35,16 @@ data:
   echo:
     run: %s
 include:
-  - kind: field
+  - recipe: field
     each: schema
     with:
       name: "{{.item.name}}"
       type: "{{.item.type}}"
 `, helperRun("env", "{{.name}}"), helperRun("print", `{"count": {{len .schema}}}`))
-	files := kindK(manifest, map[string]string{
+	files := recipeK(manifest, map[string]string{
 		"{{.name}}.txt.tmpl": "at={{.info.at}} arg={{index .info.args 0}} cwd={{eq .info.cwd .info.project}} count={{.echo.count}}\n",
 	})
-	withKind(files, "field", "params:\n  name: {}\n  type: {}\n", map[string]string{"{{.name}}.field.tmpl": "{{.type}}"})
+	withRecipe(files, "field", "params:\n  name: {}\n  type: {}\n", map[string]string{"{{.name}}.field.tmpl": "{{.type}}"})
 	fixture := newFixture(test, files)
 	fixture.write("schemas/invoice.yaml", "- name: total\n  type: money\n- name: due\n  type: date\n")
 	fixture.write("internal/keep.txt", "mine")
@@ -110,7 +110,7 @@ func TestStc_Data_Refusal_ChangesNothing(test *testing.T) {
 		},
 		{
 			name:     "each over data that is not a list",
-			manifest: "data:\n  info:\n    run: " + helperRun("print", `{"a": 1}`) + "\ninclude:\n  - kind: k\n    each: info\n",
+			manifest: "data:\n  info:\n    run: " + helperRun("print", `{"a": 1}`) + "\ninclude:\n  - recipe: k\n    each: info\n",
 			want:     `stc: k: include 1: each "info" is not a list`,
 		},
 		{
@@ -133,7 +133,7 @@ func TestStc_Data_Refusal_ChangesNothing(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK(testCase.manifest, map[string]string{"a.txt.tmpl": "a"}))
+			fixture := newFixture(test, recipeK(testCase.manifest, map[string]string{"a.txt.tmpl": "a"}))
 			before := fixture.snapshot()
 
 			// Act
@@ -154,7 +154,7 @@ func TestStc_Data_Refusal_ChangesNothing(test *testing.T) {
 func TestStc_Values_FromFileAndStdin(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK("params:\n  name: {}\n  size: {}\n  api:\n    type: bool\n  tags:\n    type: list\n",
+	fixture := newFixture(test, recipeK("params:\n  name: {}\n  size: {}\n  api:\n    type: bool\n  tags:\n    type: list\n",
 		map[string]string{"{{.name}}.txt.tmpl": "{{.size}} {{.api}} {{join .tags \"+\"}}"}))
 	fixture.write("values.json", `{"name": "a", "size": 3, "api": true, "tags": ["x", "y"]}`)
 
@@ -189,7 +189,7 @@ func TestStc_Values_Refusal_ChangesNothing(test *testing.T) {
 		test.Run(testCase.name, func(test *testing.T) {
 			test.Parallel()
 			// Arrange
-			fixture := newFixture(test, kindK("params:\n  name: {}\n  tags:\n    type: list\n    default: ''\n", map[string]string{"a.txt.tmpl": "a"}))
+			fixture := newFixture(test, recipeK("params:\n  name: {}\n  tags:\n    type: list\n    default: ''\n", map[string]string{"a.txt.tmpl": "a"}))
 			before := fixture.snapshot()
 
 			// Act
@@ -206,17 +206,17 @@ func TestStc_Values_Refusal_ChangesNothing(test *testing.T) {
 
 // A partial of .stc/partials/ is a template every template has by its name, its path without
 // .tmpl; one that does not parse is a refusal of the project.
-func TestStc_Partials_SharedByEveryKind(test *testing.T) {
+func TestStc_Partials_SharedByEveryRecipe(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	files := kindK(nameParam+"next: '{{template \"go/header\" .}}'\n", map[string]string{"{{.name}}.go.tmpl": "{{template \"go/header\" .}}package {{.name}}\n"})
+	files := recipeK(nameParam+"next: '{{template \"go/header\" .}}'\n", map[string]string{"{{.name}}.go.tmpl": "{{template \"go/header\" .}}package {{.name}}\n"})
 	files[".stc/partials/go/header.tmpl"] = templateFile("// Code of {{.project.org}}.\n")
 	files[".stc/config.yaml"] = templateFile("values:\n  org: acme\n")
 	fixture := newFixture(test, files)
 	broken := newFixture(test, fstest.MapFS{
-		".stc/kinds/k/kind.yaml":    templateFile(nameParam),
-		".stc/kinds/k/a.txt.tmpl":   templateFile("a"),
-		".stc/partials/broken.tmpl": templateFile("{{"),
+		".stc/recipes/k/recipe.yaml": templateFile(nameParam),
+		".stc/recipes/k/a.txt.tmpl":  templateFile("a"),
+		".stc/partials/broken.tmpl":  templateFile("{{"),
 	})
 
 	// Act
@@ -240,7 +240,7 @@ func TestStc_Partials_SharedByEveryKind(test *testing.T) {
 func TestStc_Data_TimeoutWithOrphan_RefusedInTime(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK("data:\n  info:\n    run: "+helperRun("orphan")+"\n    timeout: 200ms\n", map[string]string{"a.txt.tmpl": "{{.info}}"}))
+	fixture := newFixture(test, recipeK("data:\n  info:\n    run: "+helperRun("orphan")+"\n    timeout: 200ms\n", map[string]string{"a.txt.tmpl": "{{.info}}"}))
 
 	// Act
 	start := time.Now()
@@ -261,7 +261,7 @@ func TestStc_Data_TimeoutWithOrphan_RefusedInTime(test *testing.T) {
 func TestStc_Values_ScalarsAsWritten(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK("params:\n  a: {}\n  b: {}\n  c: {}\n  d: {type: list}\n", map[string]string{"out.txt.tmpl": "{{.a}}|{{.b}}|{{.c}}|{{join .d \"+\"}}"}))
+	fixture := newFixture(test, recipeK("params:\n  a: {}\n  b: {}\n  c: {}\n  d: {type: list}\n", map[string]string{"out.txt.tmpl": "{{.a}}|{{.b}}|{{.c}}|{{join .d \"+\"}}"}))
 	fixture.write("values.yaml", "a: 1.10\nb: 0755\nc: 2024-01-01\nd: [1e3, x]\n")
 
 	// Act
@@ -280,8 +280,8 @@ func TestStc_Values_ScalarsAsWritten(test *testing.T) {
 func TestStc_Data_EachOverField(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	files := kindK("data:\n  spec:\n    file: spec.yaml\ninclude:\n  - kind: op\n    each: spec.ops\n    with:\n      name: '{{.item}}'\n", nil)
-	withKind(files, "op", nameParam, map[string]string{"ops/{{.name}}.txt.tmpl": "{{.name}}"})
+	files := recipeK("data:\n  spec:\n    file: spec.yaml\ninclude:\n  - recipe: op\n    each: spec.ops\n    with:\n      name: '{{.item}}'\n", nil)
+	withRecipe(files, "op", nameParam, map[string]string{"ops/{{.name}}.txt.tmpl": "{{.name}}"})
 	fixture := newFixture(test, files)
 	fixture.write("spec.yaml", "ops: [create, delete]\n")
 

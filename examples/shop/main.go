@@ -1,5 +1,5 @@
 // Command shop is the larger example project of stc: an HTTP service whose modules, entities and
-// routes are added by the kinds in .stc/kinds/. `go run . routes` lists the routes; without an
+// routes are added by the recipes in .stc/recipes/. `go run . routes` lists the routes; without an
 // argument it serves them on :8080.
 package main
 

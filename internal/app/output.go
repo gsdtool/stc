@@ -36,12 +36,12 @@ func (report reporter) failWrite(line string) {
 
 // nextText is the executed next of one node.
 type nextText struct {
-	Kind string `json:"kind"`
-	Text string `json:"text"`
+	Recipe string `json:"recipe"`
+	Text   string `json:"text"`
 }
 
 // nextTexts gives the next texts that are not blank, in plan order, each text once: under the
-// first kind that gives it, so a kind included for each item says its next once.
+// first recipe that gives it, so a recipe included for each item says its next once.
 func nextTexts(top *node) []nextText {
 	var texts []nextText
 	seen := map[string]bool{}
@@ -50,7 +50,7 @@ func nextTexts(top *node) []nextText {
 		text := strings.TrimRight(current.next, "\n")
 		if strings.TrimSpace(text) != "" && !seen[text] {
 			seen[text] = true
-			texts = append(texts, nextText{Kind: current.chain, Text: text})
+			texts = append(texts, nextText{Recipe: current.chain, Text: text})
 		}
 		for _, child := range current.children {
 			walk(child)
@@ -62,7 +62,7 @@ func nextTexts(top *node) []nextText {
 
 // finish reports a written plan: a line per created or updated file in path order; then it runs
 // the after commands, a line for each before it runs, their output on stderr, unless noRun skips
-// them; then each next text under its kind. It gives the exit code: 3 when a command fails, and
+// them; then each next text under its recipe. It gives the exit code: 3 when a command fails, and
 // the commands after it do not run.
 func (report reporter) finish(root string, plan writePlan, noRun bool) int {
 	created := make([]string, 0, len(plan.files))
@@ -120,7 +120,7 @@ func (report reporter) finish(root string, plan writePlan, noRun bool) int {
 	} else {
 		lines := make([]string, 0, 2*len(texts))
 		for _, text := range texts {
-			lines = append(lines, "", text.Kind+":", indent(text.Text, "  "))
+			lines = append(lines, "", text.Recipe+":", indent(text.Text, "  "))
 		}
 		printLines(report.stdout, lines)
 		if failure != "" {
@@ -166,7 +166,7 @@ func (report reporter) printFiles(created, updated []string) {
 
 // planJSON is a node of the plan in the JSON of -dry-run.
 type planJSON struct {
-	Kind    string     `json:"kind"`
+	Recipe  string     `json:"recipe"`
 	At      string     `json:"at"`
 	Create  []string   `json:"create"`
 	Update  []string   `json:"update"`
@@ -239,7 +239,7 @@ func planDiffs(plan writePlan) []fileDiff {
 // nodeJSON gives a node of the plan as JSON.
 func nodeJSON(current *node) planJSON {
 	result := planJSON{
-		Kind:   current.label,
+		Recipe: current.label,
 		At:     current.base,
 		Create: orEmpty(current.creates),
 		Update: orEmpty(current.updates),
@@ -256,27 +256,27 @@ func nodeJSON(current *node) planJSON {
 	return result
 }
 
-// printKinds prints the name and description of each kind.
-func printKinds(stdout io.Writer, kinds []*kind, asJSON bool) {
+// printRecipes prints the name and description of each recipe.
+func printRecipes(stdout io.Writer, recipes []*recipe, asJSON bool) {
 	if asJSON {
-		type kindJSON struct {
+		type recipeJSON struct {
 			Name        string `json:"name"`
 			Description string `json:"description"`
 		}
-		result := make([]kindJSON, 0, len(kinds))
-		for _, listed := range kinds {
-			result = append(result, kindJSON{listed.name, listed.manifest.Description})
+		result := make([]recipeJSON, 0, len(recipes))
+		for _, listed := range recipes {
+			result = append(result, recipeJSON{listed.name, listed.manifest.Description})
 		}
 		writeJSON(stdout, result)
 		return
 	}
 
 	width := 0
-	for _, listed := range kinds {
+	for _, listed := range recipes {
 		width = max(width, len(listed.name))
 	}
-	lines := make([]string, 0, len(kinds))
-	for _, listed := range kinds {
+	lines := make([]string, 0, len(recipes))
+	for _, listed := range recipes {
 		lines = append(lines, strings.TrimRight(fmt.Sprintf("%-*s  %s", width, listed.name, firstLine(listed.manifest.Description)), " "))
 	}
 	printLines(stdout, lines)
@@ -293,8 +293,8 @@ type paramJSON struct {
 	Required bool     `json:"required"`
 }
 
-// printKind prints what a kind takes and does: its parameters, includes and examples.
-func printKind(stdout io.Writer, shown *kind, asJSON bool) {
+// printRecipe prints what a recipe takes and does: its parameters, includes and examples.
+func printRecipe(stdout io.Writer, shown *recipe, asJSON bool) {
 	params := make([]paramJSON, 0, len(shown.paramOrder))
 	for _, name := range shown.paramOrder {
 		spec := shown.manifest.Params[name]
@@ -303,7 +303,7 @@ func printKind(stdout io.Writer, shown *kind, asJSON bool) {
 			Default: spec.Default, Required: spec.Default == nil,
 		})
 	}
-	commands := kindCommands(shown)
+	commands := recipeCommands(shown)
 	examples := make([]string, 0, len(shown.manifest.Examples))
 	for _, example := range shown.manifest.Examples {
 		examples = append(examples, exampleCommand(shown, example))
@@ -335,7 +335,7 @@ func printKind(stdout io.Writer, shown *kind, asJSON bool) {
 	if len(shown.manifest.Include) > 0 {
 		lines = append(lines, "", "includes:")
 		for _, include := range shown.manifest.Include {
-			line := "  " + include.Kind
+			line := "  " + include.Recipe
 			if include.At != "" {
 				line += " at " + include.At
 			}
@@ -363,9 +363,9 @@ func printKind(stdout io.Writer, shown *kind, asJSON bool) {
 	printLines(stdout, lines)
 }
 
-// kindCommands gives the commands a kind runs, as kind.yaml writes them: each data run, then
-// each after, so a kind can be read before it is trusted.
-func kindCommands(shown *kind) []string {
+// recipeCommands gives the commands a recipe runs, as recipe.yaml writes them: each data run, then
+// each after, so a recipe can be read before it is trusted.
+func recipeCommands(shown *recipe) []string {
 	commands := []string{}
 	words := func(args []string) string {
 		quoted := make([]string, 0, len(args))
@@ -415,9 +415,9 @@ func shellWord(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
-// exampleCommand gives an example of kind.yaml as the command that runs it, parameters in the
-// order kind.yaml declares them.
-func exampleCommand(shown *kind, example map[string]string) string {
+// exampleCommand gives an example of recipe.yaml as the command that runs it, parameters in the
+// order recipe.yaml declares them.
+func exampleCommand(shown *recipe, example map[string]string) string {
 	words := []string{"stc", "new", shown.name}
 	if at, given := example[exampleAtKey]; given {
 		words = append(words, "-at", shellWord(at))

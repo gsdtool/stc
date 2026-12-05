@@ -1,7 +1,7 @@
 package stc_test
 
 // Package stc_test tests stc end to end, as README.md describes it: stc is built from the module
-// root and run as a program, in a project directory of its own with the kinds of the test in
+// root and run as a program, in a project directory of its own with the recipes of the test in
 // .stc/.
 
 import (
@@ -186,30 +186,30 @@ func templateFile(text string) *fstest.MapFile {
 	return &fstest.MapFile{Data: []byte(text)}
 }
 
-// kindK gives a project with the one kind k: its kind.yaml and its templates by path.
-func kindK(manifest string, templates map[string]string) fstest.MapFS {
-	return withKind(fstest.MapFS{}, "k", manifest, templates)
+// recipeK gives a project with the one recipe k: its recipe.yaml and its templates by path.
+func recipeK(manifest string, templates map[string]string) fstest.MapFS {
+	return withRecipe(fstest.MapFS{}, "k", manifest, templates)
 }
 
-// withKind adds the kind name with its kind.yaml and templates to files and gives files.
-func withKind(files fstest.MapFS, name, manifest string, templates map[string]string) fstest.MapFS {
-	files[".stc/kinds/"+name+"/kind.yaml"] = templateFile(manifest)
+// withRecipe adds the recipe name with its recipe.yaml and templates to files and gives files.
+func withRecipe(files fstest.MapFS, name, manifest string, templates map[string]string) fstest.MapFS {
+	files[".stc/recipes/"+name+"/recipe.yaml"] = templateFile(manifest)
 	for templatePath, text := range templates {
-		files[".stc/kinds/"+name+"/"+templatePath] = templateFile(text)
+		files[".stc/recipes/"+name+"/"+templatePath] = templateFile(text)
 	}
 	return files
 }
 
-// nameParam is kind.yaml with one required parameter, name.
+// nameParam is recipe.yaml with one required parameter, name.
 const nameParam = "params:\n  name: {}\n"
 
-// Success: a line per file in path order, then each next text under its kind; a parameter is
+// Success: a line per file in path order, then each next text under its recipe; a parameter is
 // {{.<name>}} and a project value {{.project.<key>}}; a directory that exists is kept; Go output is
 // in go/format form.
-func TestStc_New_Kind_CreatesFilesAndPrintsNext(test *testing.T) {
+func TestStc_New_Recipe_CreatesFilesAndPrintsNext(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	files := kindK("params:\n  module: {}\n  name: {}\nnext: |\n  Register {{Camel .name}}.\n", map[string]string{
+	files := recipeK("params:\n  module: {}\n  name: {}\nnext: |\n  Register {{Camel .name}}.\n", map[string]string{
 		"internal/{{snake .module}}/{{snake .name}}.go.tmpl": "package {{snake .module}}\nvar  x={{printf \"%q\" .project.org}}\n",
 		"{{.module}}.txt.tmpl":                               "{{.name}}",
 	})
@@ -234,11 +234,11 @@ func TestStc_New_Kind_CreatesFilesAndPrintsNext(test *testing.T) {
 }
 
 // stc finds the project from any directory under it, and paths are from the project root wherever
-// stc runs; -at, from the current directory, applies the kind elsewhere in the project.
+// stc runs; -at, from the current directory, applies the recipe elsewhere in the project.
 func TestStc_New_FromSubdirectory_WritesFromProjectRoot(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	fixture := newFixture(test, kindK(nameParam, map[string]string{"{{.name}}.txt.tmpl": "a"}))
+	fixture := newFixture(test, recipeK(nameParam, map[string]string{"{{.name}}.txt.tmpl": "a"}))
 	fixture.write("deep/er/keep.txt", "mine")
 
 	// Act
@@ -281,11 +281,11 @@ func TestStc_Version_PrintsVersionAndExitsZero(test *testing.T) {
 	}
 }
 
-// A partial named as a field of kind.yaml does not stand in for the field when the kind has none.
+// A partial named as a field of recipe.yaml does not stand in for the field when the recipe has none.
 func TestStc_New_PartialNamedNext_NotPrinted(test *testing.T) {
 	test.Parallel()
 	// Arrange
-	files := kindK("description: d\n", map[string]string{"a.txt.tmpl": "a"})
+	files := recipeK("description: d\n", map[string]string{"a.txt.tmpl": "a"})
 	files[".stc/partials/next.tmpl"] = templateFile("NOT A NEXT")
 	fixture := newFixture(test, files)
 
