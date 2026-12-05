@@ -249,6 +249,19 @@ Exit codes stay: 0 success, 1 refusal, 2 failed write. 3 is reserved for phase 3
   They run without `.stc/` (the current directory is the root), so the first one starts the
   project. `stc list` shows them after the project's kinds; refusals that list kinds leave them
   out.
+- **Check commands** (implemented, was open question 1). Expected output catches every change to
+  what a kind gives, not output that is wrong from the start. `check:` in config.yaml names
+  commands (`go build ./...`) that `stc check` runs with each example applied in a copy of the
+  project, after the example's `after` commands. The copy is made beside the project, so relative
+  paths out of it (`replace ../lib`) still lead where they do; one copy per example, since examples
+  may give the same files. They run last, only when everything else passed, and `-no-run` skips
+  them.
+- **Feedback from a project's kinds** (implemented). `{{fail "text"}}` refuses values a kind
+  cannot take in its own words, instead of a data script that fails; `inserts: {<anchor>: lines}`
+  adds only the lines a file lacks, so several kinds can add the same import; `at: /…` in an
+  include is from the project root, so a kind applied deep can insert into a root file; a `next`
+  text the tree gives several times prints once; a template that fails at run time names the
+  line, the action and the reason without Go types.
 
 ## Decisions of phase 1
 
@@ -256,10 +269,3 @@ Exit codes stay: 0 success, 1 refusal, 2 failed write. 3 is reserved for phase 3
    project.
 2. `stc new` does not ask for missing parameters; refusals list them, which also works in scripts.
 3. stc has one dependency, the YAML parser `go.yaml.in/yaml/v3`.
-
-## Open questions
-
-1. Should `stc check` also apply examples for real into a scratch copy and build it (`go build`,
-   `tsc`)? Expected output (`.stc/expected/`, as `dotnet new` and Scaffold test templates by
-   snapshot) now catches every change to what a kind gives; building it would also catch output
-   that is wrong from the start. Proposed: `check:` commands, run on the scratch copy.

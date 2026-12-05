@@ -51,6 +51,7 @@ What each part shows:
 | `after` commands | `module` runs `go vet ./...` once the files are written |
 | `examples`, `at` in an example | every kind; `stc check` plans them all |
 | expected output | `.stc/expected/`: `stc check` compares every example with it |
+| check commands | `config.yaml`: `stc check` builds the project with each example applied |
 
 Try it:
 

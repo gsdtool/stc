@@ -82,7 +82,9 @@ func TestStc_Example_ShopAddsModules(test *testing.T) {
 	again := fixture.run("new", "module", "name=billing")
 
 	// Assert
-	if want := (outcome{stdout: "checked 3 kinds and 4 examples, 4 of them against .stc/expected\n"}); checked != want {
+	wantChecked := "checked 3 kinds and 4 examples, 4 of them against .stc/expected\n" +
+		"ran go build ./... with each example applied in a copy of the project\n"
+	if want := (outcome{stdout: wantChecked}); checked != want {
 		test.Errorf("check = %+v, want %+v", checked, want)
 	}
 	wantModule := "created internal/billing/doc.go\ncreated internal/billing/http.go\n" +

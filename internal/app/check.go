@@ -19,6 +19,7 @@ import (
 func runCheck(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("check", flag.ContinueOnError)
 	update := flags.Bool("update", false, "write the expected output of every example")
+	noRun := flags.Bool("no-run", false, "do not run the check commands of config.yaml")
 	positional, err := parseFlags(flags, args, stdout, stderr)
 	if err != nil {
 		return exitOfFlags(err)
@@ -66,6 +67,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	var warnings []string
 	examples, compared := 0, 0
 	outputs := map[string][]map[string][]byte{}
+	var trials []trial
 	counts := map[string]int{}
 	for _, checked := range kinds {
 		counts[checked.name] = len(checked.manifest.Examples)
@@ -82,6 +84,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 			if len(exampleRefusals) > 0 {
 				continue
 			}
+			trials = append(trials, trial{prefix: prefix, plan: plan})
 			output := expectedOutput(plan)
 			if *update {
 				outputs[checked.name] = append(outputs[checked.name], output)
@@ -105,6 +108,17 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	if len(refusals) > 0 {
 		return refuse(stderr, refusals)
 	}
+	ranChecks := !*update && !*noRun && len(current.checks) > 0 && len(trials) > 0
+	if ranChecks {
+		for _, tried := range trials {
+			if refusal := current.tryExample(tried, stderr); refusal != "" {
+				refusals = append(refusals, refusal)
+			}
+		}
+		if len(refusals) > 0 {
+			return refuse(stderr, refusals)
+		}
+	}
 	if *update {
 		if err := writeExpected(current.root, outputs); err != nil {
 			printLines(stderr, []string{fmt.Sprintf(msgExpectedFailed, err.Error())})
@@ -117,6 +131,13 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		printLines(stdout, []string{fmt.Sprintf(msgCheckedExpected, count(len(kinds), "kind"), count(examples, "example"), compared)})
 	} else {
 		printLines(stdout, []string{fmt.Sprintf(msgChecked, count(len(kinds), "kind"), count(examples, "example"))})
+	}
+	if ranChecks {
+		ran := make([]string, 0, len(current.checks))
+		for _, command := range current.checks {
+			ran = append(ran, command.String())
+		}
+		printLines(stdout, []string{fmt.Sprintf(msgCheckRan, strings.Join(ran, ", "))})
 	}
 	return exitSuccess
 }

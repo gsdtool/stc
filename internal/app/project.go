@@ -54,6 +54,7 @@ type project struct {
 	partials map[string]string  // texts of .stc/partials/, by name: path without .tmpl
 	sources  map[string]*source // sources of config.yaml, by name
 	kinds    map[string]*kind   // kinds loaded so far, by name: source/kind for a kind of a source
+	checks   []plannedCommand   // check of config.yaml: what stc check runs with each example applied
 }
 
 // findProject gives the nearest directory from directory up that has .stc/, or "".
@@ -74,6 +75,7 @@ func findProject(directory string) string {
 type configDocument struct {
 	Values  map[string]string     `yaml:"values"`
 	Sources map[string]sourceSpec `yaml:"sources"`
+	Check   []checkSpec           `yaml:"check"`
 }
 
 // openProject finds the project from the current directory and reads its config.yaml.
@@ -123,6 +125,7 @@ func openProjectOrNot(orNot bool) (*project, []string) {
 		return nil, refusals
 	}
 	maps.Copy(current.values, config.Values)
+	current.checks = checkCommands(config.Check)
 	return current, current.readSources(config.Sources)
 }
 
@@ -138,6 +141,7 @@ func checkConfig(displayPath string, source []byte) (configDocument, []string) {
 			refusals = append(refusals, fmt.Sprintf(msgConfigKeyInvalid, displayPath, key))
 		}
 	}
+	refusals = append(refusals, validateChecks(displayPath, config.Check)...)
 	return config, append(refusals, checkSources(displayPath, config.Sources)...)
 }
 

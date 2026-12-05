@@ -93,7 +93,7 @@ data from schema files, partials and after commands.
 stc new <kind> [-at <dir>] [-values <file>] [-dry-run [-diff]] [-no-run] [-json] [key=value ...]
 stc list [-json]
 stc show <kind> [-json]
-stc check [-update]
+stc check [-update] [-no-run]
 stc fetch [-update]
 stc schema [kind|config]
 stc version | stc help
@@ -271,6 +271,31 @@ An insert keeps only its text, so the expected output stays the same as the file
 grows. A file the example no longer gives, a new one, and a directory of `.stc/expected/` that is
 no example are refusals too. `-update` replaces the whole of `.stc/expected/`, and writes nothing
 when an example is refused. Examples without a directory are only planned.
+
+### Check commands
+
+A plan says what a kind writes, not that it works. `check` in config.yaml names commands that must
+pass with every example applied:
+
+```yaml
+check:
+  - run: [go, build, ./...]
+  - run: [go, vet, ./...]
+    timeout: 5m   # 10m by default
+```
+
+For each example, `stc check` copies the project, without `.git`, beside it (or into the
+temporary directory when its parent cannot take it, so a relative path out of the project, such
+as a `replace` in `go.mod`, leads where it does), writes the example there, runs its `after`
+commands and then the check commands from the root of the copy, and removes the copy. A command
+that fails prints its output and is a refusal of the example:
+
+```text
+stc: http example 1: with the example applied in a copy of the project, go build ./... failed: exit status 1
+```
+
+The commands run only when every example plans and matches its expected output, not with
+`-update`, and not with `-no-run`.
 
 ## Templates
 

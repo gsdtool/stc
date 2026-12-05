@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -41,5 +42,16 @@ func main() {
 	case "nap": // hold stdout open for a while
 		time.Sleep(6 * time.Second)
 	case "silent": // print nothing
+	case "touch": // create the file of the second argument with the text ok
+		if err := os.WriteFile(os.Args[2], []byte("ok"), 0o644); err != nil {
+			os.Exit(4)
+		}
+	case "has": // fail unless every file after the second argument has its text
+		for _, name := range os.Args[3:] {
+			if content, err := os.ReadFile(name); err != nil || !strings.Contains(string(content), os.Args[2]) {
+				fmt.Printf("%s has no %s\n", name, os.Args[2])
+				os.Exit(1)
+			}
+		}
 	}
 }

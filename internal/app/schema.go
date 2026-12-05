@@ -158,6 +158,19 @@ const configSchema = `{
           "trust": { "type": "boolean", "description": "Its kinds may run data and after commands; without it they only create and insert." }
         }
       }
+    },
+    "check": {
+      "type": "array",
+      "description": "Commands stc check runs with each example applied in a copy of the project, after its after commands: the output of the kinds must build.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["run"],
+        "properties": {
+          "run": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "The command and its arguments, run from the root of the copy; a command with a / is from there." },
+          "timeout": { "type": "string", "description": "How long the command may run, such as 5m; 10m by default." }
+        }
+      }
     }
   }
 }

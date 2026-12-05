@@ -44,6 +44,7 @@ stc new <kind> key=value ...
   `stc/insert`, `stc/partial`, `stc/value`, `stc/source`; `stc show stc/<kind>` for their
   parameters.
 - Give every kind `examples`. After a change run `stc check`; when the change of output is meant,
-  `stc check -update` writes `.stc/expected/` again. Commit `.stc/` with the change.
+  `stc check -update` writes `.stc/expected/` again. Commit `.stc/` with the change. `check:` in
+  config.yaml (`- run: [go, build, ./...]`) makes `stc check` build each example in a copy.
 - `.stc/sources.lock` is written by `stc fetch`: do not edit it. Read the commands of a source
   kind with `stc show <source>/<kind>` before you set `trust: true` for its source.

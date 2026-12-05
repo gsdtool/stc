@@ -1,3 +1,6 @@
 values:
   module_path: example.com/shop
   owner: Example Shop
+# stc check builds the project with each example applied.
+check:
+  - run: [go, build, ./...]

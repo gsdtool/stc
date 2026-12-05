@@ -46,8 +46,11 @@ commands:
   list [-json]      list the kinds, the built-in stc/ kinds last
   show <kind> [-json]
                     show the parameters, includes, commands and examples of a kind
-  check [-update]   check every kind and plan its examples, comparing each with
-                    its expected output in .stc/expected; -update writes it
+  check [-update] [-no-run]
+                    check every kind and plan its examples, comparing each with
+                    its expected output in .stc/expected; -update writes it;
+                    then run the check commands of config.yaml with each
+                    example applied in a copy of the project, unless -no-run
   fetch [-update]   fetch the sources of config.yaml and write sources.lock
   schema [kind|config]
                     print the JSON Schema of kind.yaml or config.yaml
@@ -212,17 +215,22 @@ commands:
 	problemIrregularFile      = "the repository has %q, a symbolic link or another file that is not regular: a source has only files and directories"
 
 	// check.
-	msgExampleRefusal   = "stc: %s example %d: %s"
-	msgExampleAtInvalid = "stc: at %q is outside the project: a path must be relative, without .. and empty parts"
-	msgNoExamples       = "stc: kind %q has no examples: add examples to %s so that stc check plans it"
-	msgChecked          = "checked %s and %s"
-	msgCheckedExpected  = "checked %s and %s, %d of them against .stc/expected"
-	msgWroteExpected    = "wrote the expected output of %s to .stc/expected"
-	msgExpectedExtra    = "gives %q, which %s does not have: if the change is meant, run stc check -update"
-	msgExpectedMissing  = "does not give %q, which %s has: if the change is meant, run stc check -update"
-	msgExpectedDiffers  = "gives %q other than %s: if the change is meant, run stc check -update"
-	msgExpectedStale    = "stc: %s is the expected output of no example: run stc check -update"
-	msgExpectedFailed   = "stc: writing .stc/expected failed: %s"
+	msgExampleRefusal      = "stc: %s example %d: %s"
+	msgExampleAtInvalid    = "stc: at %q is outside the project: a path must be relative, without .. and empty parts"
+	msgNoExamples          = "stc: kind %q has no examples: add examples to %s so that stc check plans it"
+	msgChecked             = "checked %s and %s"
+	msgCheckRunEmpty       = "stc: %s: check %d has no run: give the command and its arguments, such as run: [go, build, ./...]"
+	msgCheckTimeoutInvalid = "stc: %s: check %d has timeout %q, which is not a duration such as 5m"
+	msgCheckCopyFailed     = "a copy of the project to run the checks in could not be made: %s"
+	msgCheckFailed         = "with the example applied in a copy of the project, %s failed: %s"
+	msgCheckRan            = "ran %s with each example applied in a copy of the project"
+	msgCheckedExpected     = "checked %s and %s, %d of them against .stc/expected"
+	msgWroteExpected       = "wrote the expected output of %s to .stc/expected"
+	msgExpectedExtra       = "gives %q, which %s does not have: if the change is meant, run stc check -update"
+	msgExpectedMissing     = "does not give %q, which %s has: if the change is meant, run stc check -update"
+	msgExpectedDiffers     = "gives %q other than %s: if the change is meant, run stc check -update"
+	msgExpectedStale       = "stc: %s is the expected output of no example: run stc check -update"
+	msgExpectedFailed      = "stc: writing .stc/expected failed: %s"
 )
 
 // Exit codes: a refusal leaves the disk as it was, a failed write may not.
