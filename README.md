@@ -36,6 +36,9 @@ stc needs Go 1.26 or newer:
 go install github.com/gsdtool/stc@latest    # into $(go env GOBIN) or $(go env GOPATH)/bin
 ```
 
+In scripts and CI, pin a release, such as `go install github.com/gsdtool/stc@v0.1.0`; `stc version`
+prints the version a binary was built from. Releases are the tags of the repository.
+
 or from a clone of the repository:
 
 ```sh
