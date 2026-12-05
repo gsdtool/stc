@@ -71,8 +71,12 @@ func (current *planner) planInsert(planned *node, templatePath, target, anchor s
 		current.updates[filePath] = update
 		content = update.content
 	}
+	if planned.kind.manifest.Inserts[anchor] == insertLines {
+		text = missingLines(content, text)
+	}
 	if strings.TrimSpace(text) == "" {
-		// A template may give nothing, as with {{if}}: there is nothing to insert.
+		// A template may give nothing, as with {{if}}, or only lines the file has: there is
+		// nothing to insert.
 		return ""
 	}
 
@@ -166,6 +170,26 @@ func insertAtMarker(content []byte, filePath, subject, anchor, text string) ([]b
 		result.WriteString(line)
 	}
 	return []byte(result.String()), ""
+}
+
+// missingLines gives the lines of text that are not blank and that content does not have, each
+// once; a line is compared without the spaces around it, so indentation does not matter.
+func missingLines(content []byte, text string) string {
+	present := map[string]bool{}
+	for line := range strings.SplitSeq(string(content), "\n") {
+		present[strings.TrimSpace(line)] = true
+	}
+	var missing strings.Builder
+	for line := range strings.SplitSeq(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || present[trimmed] {
+			continue
+		}
+		present[trimmed] = true
+		missing.WriteString(strings.TrimRight(line, "\r"))
+		missing.WriteString("\n")
+	}
+	return missing.String()
 }
 
 // textBlock gives text as whole lines ended by lineEnd, the lines that are not blank indented.

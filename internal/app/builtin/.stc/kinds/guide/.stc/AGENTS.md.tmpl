@@ -24,7 +24,9 @@ stc new <kind> key=value ...
 
 - A kind is `.stc/kinds/<kind>/kind.yaml` and its `*.tmpl` templates. The path of a template is
   the path of its file, itself a template: `internal/{{snake .name}}.go.tmpl`.
-  `<file>@<anchor>.tmpl` inserts into `<file>` above its `stc:<anchor>` line.
+  `<file>@<anchor>.tmpl` inserts into `<file>` above its `stc:<anchor>` line; the same text twice is
+  refused, unless kind.yaml has `inserts: {<anchor>: lines}`, which adds only the lines the file
+  does not have (imports).
 - `stc schema kind` and `stc schema config` give every field, as JSON Schema.
 - A template sees its parameters (`{{.name}}`), its data (`{{.schema.fields}}`) and the values of
   config.yaml (`{{.project.module_path}}`). Functions: `words`, `snake`, `Camel`, `camel`, `base`,

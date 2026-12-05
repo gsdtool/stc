@@ -112,6 +112,12 @@ const kindSchema = `{
       "maxItems": 2,
       "description": "The delimiters of the text of the templates instead of {{ and }}, such as [\"[[\", \"]]\"], for files that have {{ of their own. Paths, kind.yaml and partials keep {{ and }}."
     },
+    "inserts": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+      "additionalProperties": { "enum": ["block", "lines"] },
+      "description": "How the insert templates of an anchor put their text in: block (the default), the text once, refused when the file has it; lines, each line the file does not have yet, such as imports."
+    },
     "examples": {
       "type": "array",
       "description": "Parameter sets stc check plans, and stc show prints as commands.",

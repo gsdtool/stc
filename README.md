@@ -331,6 +331,18 @@ The run is refused when the file does not exist and is not created before, is no
 has no line or more than one line with the marker, when the text contains the marker itself, or
 when the file already has the text as whole lines — so a repeated run does not insert twice.
 
+For text where each line stands alone, such as imports or entries of a list that several kinds add
+to, set the anchor to `lines` in kind.yaml:
+
+```yaml
+inserts:
+  imports: lines   # block, the default, inserts the text as one block
+```
+
+Each line that is not blank is then inserted only when the file does not have it yet, compared
+without the spaces around it, and once in a run; when the file has every line, the template inserts
+nothing and the run goes on.
+
 ### Template functions
 
 | Function | Gives | Example |

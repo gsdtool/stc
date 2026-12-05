@@ -298,3 +298,52 @@ func TestStc_Insert_CRLFMarkerOnLastLine(test *testing.T) {
 		test.Errorf("list.txt = %q, want %q", got, want)
 	}
 }
+
+// inserts.<anchor>: lines puts in each line the file does not have yet, whatever its
+// indentation, and each line once; a run whose lines are all there changes nothing.
+func TestStc_Insert_LinesMode_AddsMissingLines(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, kindK(nameParam+"inserts:\n  imports: lines\n", map[string]string{
+		"main.go@imports.tmpl": "\"fmt\"\n\"{{.name}}\"\n\"{{.name}}\"\n",
+		"main.go@calls.tmpl":   "{{.name}}.Run()\n",
+	}))
+	fixture.write("main.go", "package main\n\nimport (\n\t\"fmt\"\n\t// stc:imports\n)\n\nfunc main() {\n\tfmt.Println()\n\t// stc:calls\n}\n")
+
+	// Act
+	first := fixture.run("new", "k", "name=os")
+	second := fixture.run("new", "k", "name=os")
+	third := fixture.run("new", "k", "name=io")
+
+	// Assert
+	if want := (outcome{stdout: "updated main.go\n"}); first != want || third != want {
+		test.Errorf("first, third run = %+v, %+v, want %+v", first, third, want)
+	}
+	if want := `stc: k: "main.go" already has the text template "main.go@calls.tmpl" inserts: stc does not insert it twice`; second.code != 1 || strings.TrimSpace(second.stderr) != want {
+		test.Errorf("second run = %+v, want the refusal of calls only: %s", second, want)
+	}
+	// go/format sorts the imports.
+	want := "package main\n\nimport (\n\t\"fmt\"\n\t\"io\"\n\t\"os\"\n\t// stc:imports\n)\n\nfunc main() {\n\tfmt.Println()\n\tos.Run()\n\tio.Run()\n\t// stc:calls\n}\n"
+	if got := fixture.read("main.go"); got != want {
+		test.Errorf("main.go = %q, want %q", got, want)
+	}
+}
+
+// inserts names an anchor with a mode: one stc does not know, or an anchor no template of the
+// kind inserts at, is refused.
+func TestStc_Insert_InsertsInvalid_Refuses(test *testing.T) {
+	test.Parallel()
+	// Arrange
+	fixture := newFixture(test, kindK("inserts:\n  imports: each\n  calls: lines\n", map[string]string{"main.go@imports.tmpl": "x\n"}))
+
+	// Act
+	result := fixture.run("new", "k")
+
+	// Assert
+	want := outcome{stderr: `stc: .stc/kinds/k/kind.yaml:3: inserts.calls names no template of the kind: add <file>@calls.tmpl or remove it
+stc: .stc/kinds/k/kind.yaml:2: inserts.imports is "each": write block, the text once, or lines, each line the file does not have
+`, code: 1}
+	if result != want {
+		test.Errorf("run = %+v, want %+v", result, want)
+	}
+}

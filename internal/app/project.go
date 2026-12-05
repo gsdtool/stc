@@ -236,8 +236,15 @@ type manifest struct {
 	After       []afterSpec          `yaml:"after"`
 	Next        string               `yaml:"next"`
 	Examples    []map[string]string  `yaml:"examples"`
-	Delims      []string             `yaml:"delims"` // of the text of the templates, nil for {{ and }}
+	Delims      []string             `yaml:"delims"`  // of the text of the templates, nil for {{ and }}
+	Inserts     map[string]string    `yaml:"inserts"` // how text goes in at an anchor, by anchor
 }
+
+// How an insert template puts its text in at its marker.
+const (
+	insertBlock = "block" // the text as one block, refused when the file has it already
+	insertLines = "lines" // each line the file does not have yet
+)
 
 // paramSpec is one parameter of kind.yaml.
 type paramSpec struct {
@@ -486,10 +493,39 @@ func (loaded *kind) validate() []string {
 	if _, err := parseTemplate("next", loaded.manifest.Next, nil); err != nil {
 		refusals = append(refusals, fmt.Sprintf(msgFieldParse, loaded.at("next"), "next", err.Error()))
 	}
+	refusals = append(refusals, loaded.validateInserts()...)
 	if delims := loaded.manifest.Delims; delims != nil {
 		if len(delims) != 2 || delims[0] == "" || delims[1] == "" || delims[0] == delims[1] ||
 			strings.ContainsFunc(delims[0]+delims[1], unicode.IsSpace) {
 			refusals = append(refusals, fmt.Sprintf(msgDelimsInvalid, loaded.at("delims")))
+		}
+	}
+	return refusals
+}
+
+// validateInserts checks inserts of kind.yaml: each an anchor of an insert template of the kind,
+// when its templates can be read, with a mode stc knows.
+func (loaded *kind) validateInserts() []string {
+	var anchors []string
+	if loaded.files != nil {
+		templatePaths, err := listTemplates(loaded.files, loaded.directory)
+		if err != nil {
+			return nil // the plan refuses templates that cannot be read
+		}
+		for _, templatePath := range templatePaths {
+			if _, anchor, isInsert := insertTemplate(templatePath); isInsert && !slices.Contains(anchors, anchor) {
+				anchors = append(anchors, anchor)
+			}
+		}
+	}
+	var refusals []string
+	for _, anchor := range slices.Sorted(maps.Keys(loaded.manifest.Inserts)) {
+		position := loaded.at("inserts", anchor)
+		switch mode := loaded.manifest.Inserts[anchor]; {
+		case mode != insertBlock && mode != insertLines:
+			refusals = append(refusals, fmt.Sprintf(msgInsertModeInvalid, position, anchor, mode))
+		case loaded.files != nil && !slices.Contains(anchors, anchor):
+			refusals = append(refusals, fmt.Sprintf(msgInsertAnchorUnused, position, anchor, anchor))
 		}
 	}
 	return refusals
